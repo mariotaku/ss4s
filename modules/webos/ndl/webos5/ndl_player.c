@@ -106,6 +106,7 @@ static int LoadMedia(SS4S_PlayerContext *context) {
                             NDL_DirectMediaGetError());
         return ret;
     }
+    clock_gettime(CLOCK_MONOTONIC, &context->mediaLoadedTime);
     if (context->mediaInfo.audio.type == NDL_AUDIO_TYPE_PCM) {
         unsigned short empty_buf[8] = {0};
         int numChannels = 2;
@@ -121,7 +122,6 @@ static int LoadMedia(SS4S_PlayerContext *context) {
     }
 
     context->mediaLoaded = true;
-    clock_gettime(CLOCK_MONOTONIC, &context->mediaLoadedTime);
     return ret;
 }
 
