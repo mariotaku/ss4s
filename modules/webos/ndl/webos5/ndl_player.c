@@ -102,7 +102,7 @@ static int LoadMedia(SS4S_PlayerContext *context) {
         SS4S_NDL_webOS5_Log(SS4S_LogLevelInfo, "NDL", "Defer LoadMedia because audio or video has no type");
         return 0;
     }
-    // Video first, then audio on its own: this is the order that was tested to keep all channels
+    // If video gets its own player (see ndl_split_video.h), NDL loads audio only. Otherwise it loads both as usual
     if (SS4S_NDL_webOS5_SplitVideoLoad(context)) {
         memset(&info.video, 0, sizeof(info.video));
     }

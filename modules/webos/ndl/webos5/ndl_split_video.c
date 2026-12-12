@@ -126,10 +126,7 @@ static bool Wanted(const SS4S_PlayerContext *context) {
     if (info->audio.type != NDL_AUDIO_TYPE_OPUS || info->audio.opus.channels <= 2) {
         return false;
     }
-    /*
-     * webOS 7 added NDL_DirectAudioRegisterCallback. The downmix has only been confirmed on webOS 5, so newer
-     * versions keep the combined load.
-     */
+    // webOS 7 added NDL_DirectAudioRegisterCallback; the split is limited to versions before it
     return dlsym(RTLD_DEFAULT, "NDL_DirectAudioRegisterCallback") == NULL;
 }
 
