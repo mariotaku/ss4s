@@ -6,7 +6,6 @@
 
 static SS4S_VideoOpenResult ReloadWithSize(SS4S_PlayerContext *context, int width, int height);
 
-/* Estimates latency as frames waiting to render (-1 if unknown) times the frame interval */
 static void ReportFrame(SS4S_PlayerContext *context, int renderBufferLength);
 
 static uint64_t GetTimeUs();
@@ -109,16 +108,6 @@ static SS4S_VideoFeedResult FeedVideo(SS4S_VideoInstance *instance, const unsign
     return SS4S_VIDEO_FEED_OK;
 }
 
-static void ReportFrame(SS4S_PlayerContext *context, int renderBufferLength) {
-    uint64_t now = GetTimeUs();
-    if (context->lastFrameTime > 0 && renderBufferLength >= 0) {
-        float bufLen = renderBufferLength > 0 ? (float) renderBufferLength : 0.5f;
-        float latency = bufLen * (float) (now - context->lastFrameTime);
-        SS4S_NDL_webOS5_Lib->VideoStats.ReportFrame(context->player, (int) latency);
-    }
-    context->lastFrameTime = now;
-}
-
 static bool SizeChanged(SS4S_VideoInstance *instance, int width, int height) {
     pthread_mutex_lock(&SS4S_NDL_webOS5_Lock);
     SS4S_PlayerContext *context = (void *) instance;
@@ -206,6 +195,17 @@ static SS4S_VideoOpenResult ReloadWithSize(SS4S_PlayerContext *context, int widt
         return SS4S_VIDEO_OPEN_ERROR;
     }
     return SS4S_VIDEO_OPEN_OK;
+}
+
+// Estimates latency as frames waiting to render (-1 if unknown) times the frame interval
+static void ReportFrame(SS4S_PlayerContext *context, int renderBufferLength) {
+    uint64_t now = GetTimeUs();
+    if (context->lastFrameTime > 0 && renderBufferLength >= 0) {
+        float bufLen = renderBufferLength > 0 ? (float) renderBufferLength : 0.5f;
+        float latency = bufLen * (float) (now - context->lastFrameTime);
+        SS4S_NDL_webOS5_Lib->VideoStats.ReportFrame(context->player, (int) latency);
+    }
+    context->lastFrameTime = now;
 }
 
 static uint64_t GetTimeUs() {

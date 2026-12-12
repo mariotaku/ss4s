@@ -10,26 +10,32 @@
 
 #if SS4S_NDL_SPLIT_VIDEO
 
-/*
+/**
  * Called with SS4S_NDL_webOS5_Lock held. Loads video in its own player if context->mediaInfo would otherwise be
  * downmixed. On false, the caller loads video with NDL.
  */
 bool SS4S_NDL_webOS5_SplitVideoLoad(SS4S_PlayerContext *context);
 
-/* Called with SS4S_NDL_webOS5_Lock held */
+/**
+ * Called with SS4S_NDL_webOS5_Lock held
+ */
 void SS4S_NDL_webOS5_SplitVideoUnload(SS4S_PlayerContext *context);
 
-/* Called with SS4S_NDL_webOS5_Lock held */
+/**
+ * Called with SS4S_NDL_webOS5_Lock held
+ */
 bool SS4S_NDL_webOS5_SplitVideoLoaded(const SS4S_PlayerContext *context);
 
-/*
+/**
  * Called with SS4S_NDL_webOS5_Lock held and the split video loaded. On success, *queueLength is the number of
  * frames waiting to render, or -1 if unknown.
  */
 SS4S_VideoFeedResult SS4S_NDL_webOS5_SplitVideoFeed(SS4S_PlayerContext *context, const unsigned char *data,
                                                     size_t size, int *queueLength);
 
-/* Called with SS4S_NDL_webOS5_Lock held and the split video loaded. Applies context->hdrInfo */
+/**
+ * Called with SS4S_NDL_webOS5_Lock held and the split video loaded. Applies context->hdrInfo
+ */
 bool SS4S_NDL_webOS5_SplitVideoSetHDRInfo(SS4S_PlayerContext *context);
 
 void SS4S_NDL_webOS5_SplitVideoDestroy(SS4S_PlayerContext *context);

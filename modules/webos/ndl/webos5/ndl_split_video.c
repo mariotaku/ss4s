@@ -37,83 +37,6 @@ bool SS4S_NDL_webOS5_SplitVideoLoad(SS4S_PlayerContext *context) {
     return true;
 }
 
-static bool Wanted(const SS4S_PlayerContext *context) {
-    const NDL_DIRECTMEDIA_DATA_INFO_T *info = &context->mediaInfo;
-    if (VideoCodecName(info->video.type) == NULL) {
-        return false;
-    }
-    if (info->audio.type != NDL_AUDIO_TYPE_OPUS || info->audio.opus.channels <= 2) {
-        return false;
-    }
-    /*
-     * webOS 7 added NDL_DirectAudioRegisterCallback. The downmix has only been confirmed on webOS 5, so newer
-     * versions keep the combined load.
-     */
-    return dlsym(RTLD_DEFAULT, "NDL_DirectAudioRegisterCallback") == NULL;
-}
-
-static bool LoadPlayer(SS4S_PlayerContext *context) {
-    struct SS4S_NDLSplitVideo *split = context->splitVideo;
-    if (split == NULL) {
-        split = calloc(1, sizeof(struct SS4S_NDLSplitVideo));
-        if (split == NULL) {
-            return false;
-        }
-        split->api = StarfishMediaAPIs_create(NULL);
-        if (split->api == NULL) {
-            SS4S_NDL_webOS5_Log(SS4S_LogLevelError, "NDL", "Failed to create Starfish media APIs for video");
-            free(split);
-            return false;
-        }
-        context->splitVideo = split;
-    }
-    assert(!split->loaded);
-    if (split->windowId[0] == '\0') {
-        const char *windowId = SDL_webOSCreateExportedWindow(0);
-        if (windowId == NULL) {
-            SS4S_NDL_webOS5_Log(SS4S_LogLevelError, "NDL", "Failed to create exported window: %s", SDL_GetError());
-            return false;
-        }
-        strncpy(split->windowId, windowId, sizeof(split->windowId) - 1);
-    }
-    const char *appId = getenv("APPID");
-    const int width = context->mediaInfo.video.width, height = context->mediaInfo.video.height;
-    char payload[1024];
-    /* The load NDL builds for video, with the window that NDL would otherwise create itself */
-    int payloadLen = snprintf(
-        payload, sizeof(payload),
-        "{\"args\":[{\"mediaTransportType\":\"DIRECTMEDIA-ES-PLAYER\",\"option\":{"
-        "\"externalStreamingInfo\":{\"contents\":{\"codec\":{\"video\":\"%s\"},\"esInfo\":{\"ptsToDecode\":0,"
-        "\"videoWidth\":%d,\"pauseAtDecodeTime\":true,\"videoHeight\":%d}}},"
-        "\"appId\":\"%s\",\"windowId\":\"%s\","
-        "\"adaptiveStreaming\":{\"maxWidth\":%d,\"maxHeight\":%d,\"maxFrameRate\":60},"
-        "\"videoInfo\":{\"isGameMode\":true},\"lowDelayMode\":true}}]}",
-        VideoCodecName(context->mediaInfo.video.type), width, height, appId != NULL ? appId : "",
-        split->windowId, width, height);
-    if (payloadLen < 0 || (size_t) payloadLen >= sizeof(payload)) {
-        return false;
-    }
-    SS4S_NDL_webOS5_Log(SS4S_LogLevelInfo, "NDL", "Loading video in a separate player: %s", payload);
-    StarfishMediaAPIs_notifyForeground(split->api);
-    if (!StarfishMediaAPIs_load(split->api, payload, LoadCallback, split)) {
-        SS4S_NDL_webOS5_Log(SS4S_LogLevelError, "NDL", "Failed to load video in a separate player");
-        return false;
-    }
-    split->loaded = true;
-    split->fed = false;
-
-    SDL_DisplayMode mode;
-    if (SDL_GetCurrentDisplayMode(0, &mode) == 0) {
-        SDL_Rect src = {0, 0, width, height};
-        SDL_Rect dst = {0, 0, mode.w, mode.h};
-        SDL_webOSSetExportedWindow(split->windowId, &src, &dst);
-    }
-    if (context->hasHdrInfo) {
-        SS4S_NDL_webOS5_SplitVideoSetHDRInfo(context);
-    }
-    return true;
-}
-
 void SS4S_NDL_webOS5_SplitVideoUnload(SS4S_PlayerContext *context) {
     struct SS4S_NDLSplitVideo *split = context->splitVideo;
     if (split == NULL || !split->loaded) {
@@ -193,6 +116,83 @@ void SS4S_NDL_webOS5_SplitVideoDestroy(SS4S_PlayerContext *context) {
     }
     free(split);
     context->splitVideo = NULL;
+}
+
+static bool Wanted(const SS4S_PlayerContext *context) {
+    const NDL_DIRECTMEDIA_DATA_INFO_T *info = &context->mediaInfo;
+    if (VideoCodecName(info->video.type) == NULL) {
+        return false;
+    }
+    if (info->audio.type != NDL_AUDIO_TYPE_OPUS || info->audio.opus.channels <= 2) {
+        return false;
+    }
+    /*
+     * webOS 7 added NDL_DirectAudioRegisterCallback. The downmix has only been confirmed on webOS 5, so newer
+     * versions keep the combined load.
+     */
+    return dlsym(RTLD_DEFAULT, "NDL_DirectAudioRegisterCallback") == NULL;
+}
+
+static bool LoadPlayer(SS4S_PlayerContext *context) {
+    struct SS4S_NDLSplitVideo *split = context->splitVideo;
+    if (split == NULL) {
+        split = calloc(1, sizeof(struct SS4S_NDLSplitVideo));
+        if (split == NULL) {
+            return false;
+        }
+        split->api = StarfishMediaAPIs_create(NULL);
+        if (split->api == NULL) {
+            SS4S_NDL_webOS5_Log(SS4S_LogLevelError, "NDL", "Failed to create Starfish media APIs for video");
+            free(split);
+            return false;
+        }
+        context->splitVideo = split;
+    }
+    assert(!split->loaded);
+    if (split->windowId[0] == '\0') {
+        const char *windowId = SDL_webOSCreateExportedWindow(0);
+        if (windowId == NULL) {
+            SS4S_NDL_webOS5_Log(SS4S_LogLevelError, "NDL", "Failed to create exported window: %s", SDL_GetError());
+            return false;
+        }
+        strncpy(split->windowId, windowId, sizeof(split->windowId) - 1);
+    }
+    const char *appId = getenv("APPID");
+    const int width = context->mediaInfo.video.width, height = context->mediaInfo.video.height;
+    char payload[1024];
+    // The load NDL builds for video, with the window that NDL would otherwise create itself
+    int payloadLen = snprintf(
+        payload, sizeof(payload),
+        "{\"args\":[{\"mediaTransportType\":\"DIRECTMEDIA-ES-PLAYER\",\"option\":{"
+        "\"externalStreamingInfo\":{\"contents\":{\"codec\":{\"video\":\"%s\"},\"esInfo\":{\"ptsToDecode\":0,"
+        "\"videoWidth\":%d,\"pauseAtDecodeTime\":true,\"videoHeight\":%d}}},"
+        "\"appId\":\"%s\",\"windowId\":\"%s\","
+        "\"adaptiveStreaming\":{\"maxWidth\":%d,\"maxHeight\":%d,\"maxFrameRate\":60},"
+        "\"videoInfo\":{\"isGameMode\":true},\"lowDelayMode\":true}}]}",
+        VideoCodecName(context->mediaInfo.video.type), width, height, appId != NULL ? appId : "",
+        split->windowId, width, height);
+    if (payloadLen < 0 || (size_t) payloadLen >= sizeof(payload)) {
+        return false;
+    }
+    SS4S_NDL_webOS5_Log(SS4S_LogLevelInfo, "NDL", "Loading video in a separate player: %s", payload);
+    StarfishMediaAPIs_notifyForeground(split->api);
+    if (!StarfishMediaAPIs_load(split->api, payload, LoadCallback, split)) {
+        SS4S_NDL_webOS5_Log(SS4S_LogLevelError, "NDL", "Failed to load video in a separate player");
+        return false;
+    }
+    split->loaded = true;
+    split->fed = false;
+
+    SDL_DisplayMode mode;
+    if (SDL_GetCurrentDisplayMode(0, &mode) == 0) {
+        SDL_Rect src = {0, 0, width, height};
+        SDL_Rect dst = {0, 0, mode.w, mode.h};
+        SDL_webOSSetExportedWindow(split->windowId, &src, &dst);
+    }
+    if (context->hasHdrInfo) {
+        SS4S_NDL_webOS5_SplitVideoSetHDRInfo(context);
+    }
+    return true;
 }
 
 static void LoadCallback(int type, int64_t numValue, const char *strValue, void *data) {
