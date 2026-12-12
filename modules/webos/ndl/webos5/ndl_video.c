@@ -2,6 +2,7 @@
 #include "ndl_common.h"
 #include "highend_check.h"
 #include "max_res.h"
+#include "ndl_split_video.h"
 
 static SS4S_VideoOpenResult ReloadWithSize(SS4S_PlayerContext *context, int width, int height);
 
@@ -74,6 +75,15 @@ static SS4S_VideoFeedResult FeedVideo(SS4S_VideoInstance *instance, const unsign
                                       SS4S_VideoFeedFlags flags) {
     (void) flags;
     SS4S_PlayerContext *context = (void *) instance;
+    if (context->splitVideo != NULL) {
+        pthread_mutex_lock(&SS4S_NDL_webOS5_Lock);
+        if (SS4S_NDL_webOS5_SplitVideoLoaded(context)) {
+            SS4S_VideoFeedResult result = SS4S_NDL_webOS5_SplitVideoFeed(context, data, size);
+            pthread_mutex_unlock(&SS4S_NDL_webOS5_Lock);
+            return result;
+        }
+        pthread_mutex_unlock(&SS4S_NDL_webOS5_Lock);
+    }
     if (!context->mediaLoaded) {
         return SS4S_VIDEO_FEED_NOT_READY;
     }
@@ -120,10 +130,17 @@ static bool SetHDRInfo(SS4S_VideoInstance *instance, const SS4S_VideoHDRInfo *in
         pthread_mutex_unlock(&SS4S_NDL_webOS5_Lock);
         return reloadResult == 0;
     }
-    pthread_mutex_unlock(&SS4S_NDL_webOS5_Lock);
     if (info == NULL) {
+        pthread_mutex_unlock(&SS4S_NDL_webOS5_Lock);
         return true;
     }
+    context->hdrInfo = *info;
+    if (SS4S_NDL_webOS5_SplitVideoLoaded(context)) {
+        bool splitResult = SS4S_NDL_webOS5_SplitVideoSetHDRInfo(context);
+        pthread_mutex_unlock(&SS4S_NDL_webOS5_Lock);
+        return splitResult;
+    }
+    pthread_mutex_unlock(&SS4S_NDL_webOS5_Lock);
     NDL_DIRECTVIDEO_HDR_INFO_T hdrInfo = {
         .displayPrimariesX0 = info->displayPrimariesX.g,
         .displayPrimariesY0 = info->displayPrimariesY.g,

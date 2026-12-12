@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "opus_empty.h"
+#include "ndl_split_video.h"
 
 static SS4S_PlayerContext *CreatePlayerContext(SS4S_Player *player);
 
@@ -23,6 +24,8 @@ const SS4S_PlayerDriver SS4S_NDL_webOS5_PlayerDriver = {
 static int UnloadMedia(SS4S_PlayerContext *context);
 
 static int LoadMedia(SS4S_PlayerContext *context);
+
+static int DirectMediaLoad(NDL_DIRECTMEDIA_DATA_INFO_T *info);
 
 static void LoadCallback(int type, long long numValue, const char *strValue);
 
@@ -58,6 +61,7 @@ static SS4S_PlayerContext *CreatePlayerContext(SS4S_Player *player) {
 
 static void DestroyPlayerContext(SS4S_PlayerContext *context) {
     UnloadMedia(context);
+    SS4S_NDL_webOS5_SplitVideoDestroy(context);
     free(context);
     assert(context == ActivatePlayerContext);
     ActivatePlayerContext = NULL;
@@ -72,6 +76,7 @@ static int UnloadMedia(SS4S_PlayerContext *context) {
     if (context->mediaLoaded) {
         SS4S_NDL_webOS5_Log(SS4S_LogLevelInfo, "NDL", "Unloading media");
         context->mediaLoaded = false;
+        SS4S_NDL_webOS5_SplitVideoUnload(context);
         ret = NDL_DirectMediaUnload();
     }
     return ret;
@@ -99,11 +104,21 @@ static int LoadMedia(SS4S_PlayerContext *context) {
         SS4S_NDL_webOS5_Log(SS4S_LogLevelInfo, "NDL", "Defer LoadMedia because audio or video has no type");
         return 0;
     }
-    SS4S_NDL_webOS5_Log(SS4S_LogLevelInfo, "NDL", "NDL_DirectMediaLoad(video=%u (%d*%d), atype=%u)", info.video.type,
-                        info.video.width, info.video.height, info.audio.type);
-    if ((ret = NDL_DirectMediaLoad(&info, LoadCallback)) != 0) {
-        SS4S_NDL_webOS5_Log(SS4S_LogLevelWarn, "NDL", "NDL_DirectMediaLoad returned %d: %s", ret,
-                            NDL_DirectMediaGetError());
+    bool splitVideo = false;
+    if (SS4S_NDL_webOS5_SplitVideoWanted(context)) {
+        // Video first, then audio on its own: this is the order that was tested to keep all channels
+        if (SS4S_NDL_webOS5_SplitVideoLoad(context)) {
+            splitVideo = true;
+            memset(&info.video, 0, sizeof(info.video));
+        } else {
+            SS4S_NDL_webOS5_Log(SS4S_LogLevelWarn, "NDL", "Falling back to loading video with audio. "
+                                                          "Multichannel audio will be downmixed");
+        }
+    }
+    if ((ret = DirectMediaLoad(&info)) != 0) {
+        if (splitVideo) {
+            SS4S_NDL_webOS5_SplitVideoUnload(context);
+        }
         return ret;
     }
     if (context->mediaInfo.audio.type == NDL_AUDIO_TYPE_PCM) {
@@ -122,6 +137,17 @@ static int LoadMedia(SS4S_PlayerContext *context) {
 
     context->mediaLoaded = true;
     clock_gettime(CLOCK_MONOTONIC, &context->mediaLoadedTime);
+    return ret;
+}
+
+static int DirectMediaLoad(NDL_DIRECTMEDIA_DATA_INFO_T *info) {
+    SS4S_NDL_webOS5_Log(SS4S_LogLevelInfo, "NDL", "NDL_DirectMediaLoad(video=%u (%d*%d), atype=%u)", info->video.type,
+                        info->video.width, info->video.height, info->audio.type);
+    int ret = NDL_DirectMediaLoad(info, LoadCallback);
+    if (ret != 0) {
+        SS4S_NDL_webOS5_Log(SS4S_LogLevelWarn, "NDL", "NDL_DirectMediaLoad returned %d: %s", ret,
+                            NDL_DirectMediaGetError());
+    }
     return ret;
 }
 

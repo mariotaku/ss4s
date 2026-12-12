@@ -21,6 +21,8 @@ struct SS4S_PlayerContext {
     bool waitAudioVideoReady;
     int aspectRatio;
     bool hasHdrInfo;
+    SS4S_VideoHDRInfo hdrInfo;
+    struct SS4S_NDLSplitVideo *splitVideo;
 };
 
 extern const SS4S_PlayerDriver SS4S_NDL_webOS5_PlayerDriver;
