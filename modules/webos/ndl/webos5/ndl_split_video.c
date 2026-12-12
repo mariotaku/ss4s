@@ -5,7 +5,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <time.h>
 
 #include <SDL.h>
 
@@ -16,19 +15,31 @@ struct SS4S_NDLSplitVideo {
     char windowId[32];
     bool loaded;
     bool fed;
-    uint64_t loadTimeUs;
-    uint64_t lastFeedTimeUs;
 };
+
+static bool Wanted(const SS4S_PlayerContext *context);
+
+static bool LoadPlayer(SS4S_PlayerContext *context);
 
 static void LoadCallback(int type, int64_t numValue, const char *strValue, void *data);
 
 static const char *VideoCodecName(NDL_VIDEO_TYPE type);
 
-static uint64_t GetTimeUs();
+bool SS4S_NDL_webOS5_SplitVideoLoad(SS4S_PlayerContext *context) {
+    if (!Wanted(context)) {
+        return false;
+    }
+    if (!LoadPlayer(context)) {
+        SS4S_NDL_webOS5_Log(SS4S_LogLevelWarn, "NDL", "Falling back to loading video with audio. "
+                                                      "Multichannel audio will be downmixed");
+        return false;
+    }
+    return true;
+}
 
-bool SS4S_NDL_webOS5_SplitVideoWanted(const SS4S_PlayerContext *context) {
+static bool Wanted(const SS4S_PlayerContext *context) {
     const NDL_DIRECTMEDIA_DATA_INFO_T *info = &context->mediaInfo;
-    if (info->video.type == 0 || VideoCodecName(info->video.type) == NULL) {
+    if (VideoCodecName(info->video.type) == NULL) {
         return false;
     }
     if (info->audio.type != NDL_AUDIO_TYPE_OPUS || info->audio.opus.channels <= 2) {
@@ -41,7 +52,7 @@ bool SS4S_NDL_webOS5_SplitVideoWanted(const SS4S_PlayerContext *context) {
     return dlsym(RTLD_DEFAULT, "NDL_DirectAudioRegisterCallback") == NULL;
 }
 
-bool SS4S_NDL_webOS5_SplitVideoLoad(SS4S_PlayerContext *context) {
+static bool LoadPlayer(SS4S_PlayerContext *context) {
     struct SS4S_NDLSplitVideo *split = context->splitVideo;
     if (split == NULL) {
         split = calloc(1, sizeof(struct SS4S_NDLSplitVideo));
@@ -90,8 +101,6 @@ bool SS4S_NDL_webOS5_SplitVideoLoad(SS4S_PlayerContext *context) {
     }
     split->loaded = true;
     split->fed = false;
-    split->loadTimeUs = GetTimeUs();
-    split->lastFeedTimeUs = 0;
 
     SDL_DisplayMode mode;
     if (SDL_GetCurrentDisplayMode(0, &mode) == 0) {
@@ -123,12 +132,11 @@ bool SS4S_NDL_webOS5_SplitVideoLoaded(const SS4S_PlayerContext *context) {
 }
 
 SS4S_VideoFeedResult SS4S_NDL_webOS5_SplitVideoFeed(SS4S_PlayerContext *context, const unsigned char *data,
-                                                    size_t size) {
+                                                    size_t size, int *queueLength) {
     struct SS4S_NDLSplitVideo *split = context->splitVideo;
     assert(split != NULL && split->loaded);
     char payload[256], result[256] = {0};
-    /* Milliseconds, like NDL feeds */
-    unsigned long long pts = (GetTimeUs() - split->loadTimeUs) / 1000;
+    unsigned long long pts = SS4S_NDL_webOS5_GetPts(context);
     snprintf(payload, sizeof(payload), "{\"bufferAddr\":\"%p\",\"bufferSize\":%u,\"pts\":%llu,\"esData\":1}",
              data, (unsigned int) size, pts);
     StarfishMediaAPIs_feed(split->api, payload, result, sizeof(result));
@@ -140,23 +148,15 @@ SS4S_VideoFeedResult SS4S_NDL_webOS5_SplitVideoFeed(SS4S_PlayerContext *context,
         return SS4S_VIDEO_FEED_ERROR;
     }
     split->fed = true;
-    /* Same estimate as the NDL video path: frames waiting to render times the frame interval */
-    uint64_t now = GetTimeUs();
-    int queueLength = 0;
-    if (split->lastFeedTimeUs > 0 && StarfishMediaAPIs_getVideoRenderQueueLength(split->api, &queueLength)) {
-        float frames = queueLength > 0 ? (float) queueLength : 0.5f;
-        float latency = frames * (float) (now - split->lastFeedTimeUs);
-        SS4S_NDL_webOS5_Lib->VideoStats.ReportFrame(context->player, (int) latency);
+    if (!StarfishMediaAPIs_getVideoRenderQueueLength(split->api, queueLength)) {
+        *queueLength = -1;
     }
-    split->lastFeedTimeUs = now;
     return SS4S_VIDEO_FEED_OK;
 }
 
 bool SS4S_NDL_webOS5_SplitVideoSetHDRInfo(SS4S_PlayerContext *context) {
     struct SS4S_NDLSplitVideo *split = context->splitVideo;
-    if (split == NULL || !split->loaded) {
-        return false;
-    }
+    assert(split != NULL && split->loaded);
     const SS4S_VideoHDRInfo *info = &context->hdrInfo;
     char payload[1024];
     snprintf(payload, sizeof(payload),
@@ -203,18 +203,10 @@ static void LoadCallback(int type, int64_t numValue, const char *strValue, void 
             StarfishMediaAPIs_play(split->api);
             break;
         }
-        case STARFISH_EVENT_STR_STATE_UPDATE_UNLOADCOMPLETED: {
-            SS4S_NDL_webOS5_Log(SS4S_LogLevelInfo, "NDL", "Separate video player unloaded");
-            break;
-        }
         case STARFISH_EVENT_INT_ERROR:
         case STARFISH_EVENT_STR_ERROR: {
             SS4S_NDL_webOS5_Log(SS4S_LogLevelWarn, "NDL", "Separate video player error %lld: %s",
                                 (long long) numValue, type == STARFISH_EVENT_STR_ERROR && strValue ? strValue : "");
-            break;
-        }
-        case STARFISH_EVENT_DROPPED_FRAME: {
-            SS4S_NDL_webOS5_Log(SS4S_LogLevelWarn, "NDL", "Separate video player dropped frame");
             break;
         }
         default:
@@ -235,10 +227,4 @@ static const char *VideoCodecName(NDL_VIDEO_TYPE type) {
         default:
             return NULL;
     }
-}
-
-static uint64_t GetTimeUs() {
-    struct timespec ts;
-    clock_gettime(CLOCK_MONOTONIC, &ts);
-    return (uint64_t) ts.tv_sec * 1000000 + (uint64_t) ts.tv_nsec / 1000;
 }

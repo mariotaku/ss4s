@@ -6,6 +6,9 @@
 
 static SS4S_VideoOpenResult ReloadWithSize(SS4S_PlayerContext *context, int width, int height);
 
+/* Estimates latency as frames waiting to render (-1 if unknown) times the frame interval */
+static void ReportFrame(SS4S_PlayerContext *context, int renderBufferLength);
+
 static uint64_t GetTimeUs();
 
 static bool GetCapabilities(SS4S_VideoCapabilities *capabilities) {
@@ -78,7 +81,11 @@ static SS4S_VideoFeedResult FeedVideo(SS4S_VideoInstance *instance, const unsign
     if (context->splitVideo != NULL) {
         pthread_mutex_lock(&SS4S_NDL_webOS5_Lock);
         if (SS4S_NDL_webOS5_SplitVideoLoaded(context)) {
-            SS4S_VideoFeedResult result = SS4S_NDL_webOS5_SplitVideoFeed(context, data, size);
+            int queueLength = -1;
+            SS4S_VideoFeedResult result = SS4S_NDL_webOS5_SplitVideoFeed(context, data, size, &queueLength);
+            if (result == SS4S_VIDEO_FEED_OK) {
+                ReportFrame(context, queueLength);
+            }
             pthread_mutex_unlock(&SS4S_NDL_webOS5_Lock);
             return result;
         }
@@ -94,15 +101,22 @@ static SS4S_VideoFeedResult FeedVideo(SS4S_VideoInstance *instance, const unsign
                             NDL_DirectMediaGetError());
         return SS4S_VIDEO_FEED_ERROR;
     }
+    int renderBufferLength = -1;
+    if (NDL_DirectVideoGetRenderBufferLength(&renderBufferLength) != 0) {
+        renderBufferLength = -1;
+    }
+    ReportFrame(context, renderBufferLength);
+    return SS4S_VIDEO_FEED_OK;
+}
+
+static void ReportFrame(SS4S_PlayerContext *context, int renderBufferLength) {
     uint64_t now = GetTimeUs();
-    int renderBufferLength = 0;
-    if (context->lastFrameTime > 0 && NDL_DirectVideoGetRenderBufferLength(&renderBufferLength) == 0) {
+    if (context->lastFrameTime > 0 && renderBufferLength >= 0) {
         float bufLen = renderBufferLength > 0 ? (float) renderBufferLength : 0.5f;
         float latency = bufLen * (float) (now - context->lastFrameTime);
         SS4S_NDL_webOS5_Lib->VideoStats.ReportFrame(context->player, (int) latency);
     }
     context->lastFrameTime = now;
-    return SS4S_VIDEO_FEED_OK;
 }
 
 static bool SizeChanged(SS4S_VideoInstance *instance, int width, int height) {
