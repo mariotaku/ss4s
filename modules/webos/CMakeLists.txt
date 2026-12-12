@@ -10,7 +10,7 @@ if (NOT LIBPLAYERAPIS_FOUND)
     pkg_check_modules(LIBPLAYERAPIS libplayerAPIs)
 endif ()
 if (LIBPLAYERAPIS_FOUND)
-    add_subdirectory(smp/wrapper)
+    add_subdirectory(playerapis)
 endif ()
 
 add_subdirectory(ndl)

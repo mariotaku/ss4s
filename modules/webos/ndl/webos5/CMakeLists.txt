@@ -33,7 +33,7 @@ target_compile_definitions(${SS4S_MODULE_TARGET} PRIVATE NDL_DIRECTMEDIA_API_VER
 target_compile_options(${SS4S_MODULE_TARGET} PRIVATE -Wno-error=attributes)
 
 # On webOS 5, NDL downmixes multichannel audio when it is loaded together with video. Playing video in a separate
-# Starfish player keeps all channels; it needs the SMP module's libplayerAPIs wrapper and SDL's exported windows.
+# Starfish player keeps all channels; it needs the libplayerAPIs wrapper and SDL's exported windows.
 if (NOT SDL2_FOUND)
     pkg_check_modules(SDL2 sdl2)
 endif ()
