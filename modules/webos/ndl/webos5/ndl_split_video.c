@@ -1,7 +1,6 @@
 #include "ndl_split_video.h"
 
 #include <assert.h>
-#include <dlfcn.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -9,6 +8,7 @@
 #include <SDL.h>
 
 #include "StarfishMediaAPIs_C.h"
+#include "os_version.h"
 
 struct SS4S_NDLSplitVideo {
     StarfishMediaAPIs_C *api;
@@ -126,8 +126,8 @@ static bool Wanted(const SS4S_PlayerContext *context) {
     if (info->audio.type != NDL_AUDIO_TYPE_OPUS || info->audio.opus.channels <= 2) {
         return false;
     }
-    // webOS 7 added NDL_DirectAudioRegisterCallback; the split is limited to versions before it
-    return dlsym(RTLD_DEFAULT, "NDL_DirectAudioRegisterCallback") == NULL;
+    // The split is limited to webOS 5. If the version can't be read, video loads with audio
+    return SS4S_webOS_GetOSMajorVersion() == 5;
 }
 
 static bool LoadPlayer(SS4S_PlayerContext *context) {
