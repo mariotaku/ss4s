@@ -134,12 +134,12 @@ typedef struct SS4S_LibraryContext {
         SS4S_VideoStatsBeginFrameFunction *BeginFrame;
         SS4S_VideoStatsEndFrameFunction *EndFrame;
         SS4S_VideoStatsReportFrameFunction *ReportFrame;
-        /* Appended later: may be NULL when the module is loaded by an older libss4s */
+        /* There is no layout or version check: modules must be built against the same libss4s that loads them */
         SS4S_VideoStatsIsEnabledFunction *IsEnabled;
     } VideoStats;
 } SS4S_LibraryContext;
 
-/** Whether the app wants video stats for the player. A NULL IsEnabled (older libss4s) counts as enabled. */
+/** Whether the app wants video stats for the player. A context without IsEnabled set counts as enabled. */
 static inline bool SS4S_LibraryVideoStatsEnabled(const SS4S_LibraryContext *lib, SS4S_Player *player) {
     return lib->VideoStats.IsEnabled == NULL || lib->VideoStats.IsEnabled(player);
 }
