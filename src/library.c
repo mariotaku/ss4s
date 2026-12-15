@@ -119,21 +119,22 @@ const char *SS4S_GetVideoModuleName() {
 }
 
 bool SS4S_VideoStatsIsEnabled(SS4S_Player *player) {
-    SS4S_MutexLock(player->mutex);
+    SS4S_MutexLockEx(player->mutex, NULL);
     bool enabled = player->stats.videoEnabled;
-    SS4S_MutexUnlock(player->mutex);
+    SS4S_MutexUnlockEx(player->mutex, NULL);
     return enabled;
 }
 
 // The player mutex is not recursive: the frame hooks below read the flag inside their own locked section
-// instead of calling SS4S_VideoStatsIsEnabled().
+// instead of calling SS4S_VideoStatsIsEnabled(). Like before, they pass a NULL caller so the per-frame path
+// skips the verbose mutex log.
 uint32_t SS4S_VideoStatsBeginFrame(SS4S_Player *player) {
     uint32_t result = SS4S_VIDEO_STATS_NO_TOKEN;
-    SS4S_MutexLock(player->mutex);
+    SS4S_MutexLockEx(player->mutex, NULL);
     if (player->stats.videoEnabled) {
         result = SS4S_StatsCounterBeginFrame(&player->stats.video);
     }
-    SS4S_MutexUnlock(player->mutex);
+    SS4S_MutexUnlockEx(player->mutex, NULL);
     return result;
 }
 
@@ -141,19 +142,19 @@ void SS4S_VideoStatsEndFrame(SS4S_Player *player, uint32_t beginFrameResult) {
     if (beginFrameResult == SS4S_VIDEO_STATS_NO_TOKEN) {
         return;
     }
-    SS4S_MutexLock(player->mutex);
+    SS4S_MutexLockEx(player->mutex, NULL);
     if (player->stats.videoEnabled) {
         SS4S_StatsCounterEndFrame(&player->stats.video, beginFrameResult);
     }
-    SS4S_MutexUnlock(player->mutex);
+    SS4S_MutexUnlockEx(player->mutex, NULL);
 }
 
 void SS4S_VideoStatsReportFrame(SS4S_Player *player, uint32_t latencyUs) {
-    SS4S_MutexLock(player->mutex);
+    SS4S_MutexLockEx(player->mutex, NULL);
     if (player->stats.videoEnabled) {
         SS4S_StatsCounterReportFrame(&player->stats.video, latencyUs);
     }
-    SS4S_MutexUnlock(player->mutex);
+    SS4S_MutexUnlockEx(player->mutex, NULL);
 }
 
 void SS4S_SetLoggingFunction(SS4S_LoggingFunction *function) {
