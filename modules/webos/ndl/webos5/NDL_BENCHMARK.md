@@ -1,35 +1,31 @@
-# Optional NDL video API profiler
+# Profile the webOS 5 NDL video path
 
-Configure ss4s with `-DSS4S_NDL_BENCH_STATS=ON` when building Moonlight TV
-against this revision. With the option disabled (default), the video hot path
-uses the existing uninstrumented NDL calls.
+Configure ss4s with `-DSS4S_NDL_BENCH_STATS=ON` to diagnose slow frame
+submissions or render-buffer queries during playback. The option defaults
+to OFF. Only the webOS 5 NDL module includes the instrumentation.
 
-The webOS5 backend measures two separate, synchronous NDL operations:
+Each `NDL_BENCH_V2` log entry covers about one second of video feeds.
+Media reloads discard the partial window. The profiler times two synchronous
+calls with a monotonic clock.
 
-- `NDL_DirectVideoPlay()`: the wall-clock time to submit a compressed frame to
-  the NDL API, **not** its eventual decoder/panel presentation time. Failed
-  submissions are included.
-- `NDL_DirectVideoGetRenderBufferLength()`: the wall-clock time spent querying
-  render-buffer occupancy. This query normally happens on each successful
-  Feed after the initial frame, and is skipped on a failed submission.
+- `play_*` measures each `NDL_DirectVideoPlay()` submission, including failures.
+- `query_*` measures each `NDL_DirectVideoGetRenderBufferLength()` call.
+  After the first successful frame, the backend samples at most once every
+  100 ms while video stats are enabled. Disabled stats, failed submissions,
+  and skipped samples add no query calls.
 
-One `NDL_BENCH_V2` log line per approximately one-second window reports
-`duration_us`, `play_calls`, `play_failures`, `play_total_us`,
-`play_max_us`, `query_calls`, `query_failures`, `query_total_us`,
-and `query_max_us`. Mean duration is `*_total_us / *_calls`; the reported
-maximum is **not p95**. Samples use the monotonic clock, fixed-size
-counters, no allocations, and no per-frame logging.
+For each operation, `*_calls` counts attempts, `*_failures` counts errors,
+and `*_total_us` and `*_max_us` give the total and longest call durations.
+Divide the total by the call count for the mean when the count is nonzero.
+Use `*_calls * 1000000 / duration_us` for calls per second. Frame cadence
+can keep the query rate below 10 Hz.
 
-To evaluate [ss4s #22](https://github.com/mariotaku/ss4s/pull/22), apply the
-**same** profiler to both unthrottled and 10 Hz versions. Compare NDL call
-rate and total query time/s, video submission time, and client FPS/latency.
-Identical instrumentation and session settings matter: the extra clock
-reads have measurable overhead themselves. The combined profiler deliberately
-does not claim displayed FPS or decode completion.
+These times measure how long the caller waits inside NDL. They cannot
+tell you when the decoder finishes or when a frame appears on screen.
+Use the same stream settings and profiler configuration across runs.
+Profiling adds clock reads and one log entry per window. It uses fixed-size
+counters and leaves the sampling policy unchanged.
 
-Unit test:
-`ss4s_add_test(ndl_bench_stats ...)` exercises separate counters, failures,
-window boundaries, reset, skipped queries, and clock rollback.
-
-No device access or automatic benchmarking is added. Actual NDL timing
-requires a physical webOS5 TV and permission to use it.
+Run `ctest -R ndl_bench_stats` from a host test build to check counters,
+failures, skipped queries, window boundaries, reset, and clock rollback.
+Measure device timings on a TV.
