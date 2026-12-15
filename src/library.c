@@ -119,35 +119,41 @@ const char *SS4S_GetVideoModuleName() {
 }
 
 bool SS4S_VideoStatsIsEnabled(SS4S_Player *player) {
-    return atomic_load_explicit(&player->stats.videoEnabled, memory_order_relaxed);
+    SS4S_MutexLock(player->mutex);
+    bool enabled = player->stats.videoEnabled;
+    SS4S_MutexUnlock(player->mutex);
+    return enabled;
 }
 
+// The player mutex is not recursive: the frame hooks below read the flag inside their own locked section
+// instead of calling SS4S_VideoStatsIsEnabled().
 uint32_t SS4S_VideoStatsBeginFrame(SS4S_Player *player) {
-    if (!SS4S_VideoStatsIsEnabled(player)) {
-        return SS4S_VIDEO_STATS_NO_TOKEN;
+    uint32_t result = SS4S_VIDEO_STATS_NO_TOKEN;
+    SS4S_MutexLock(player->mutex);
+    if (player->stats.videoEnabled) {
+        result = SS4S_StatsCounterBeginFrame(&player->stats.video);
     }
-    SS4S_MutexLockEx(player->mutex, NULL);
-    uint32_t result = SS4S_StatsCounterBeginFrame(&player->stats.video);
-    SS4S_MutexUnlockEx(player->mutex, NULL);
+    SS4S_MutexUnlock(player->mutex);
     return result;
 }
 
 void SS4S_VideoStatsEndFrame(SS4S_Player *player, uint32_t beginFrameResult) {
-    if (beginFrameResult == SS4S_VIDEO_STATS_NO_TOKEN || !SS4S_VideoStatsIsEnabled(player)) {
+    if (beginFrameResult == SS4S_VIDEO_STATS_NO_TOKEN) {
         return;
     }
-    SS4S_MutexLockEx(player->mutex, NULL);
-    SS4S_StatsCounterEndFrame(&player->stats.video, beginFrameResult);
-    SS4S_MutexUnlockEx(player->mutex, NULL);
+    SS4S_MutexLock(player->mutex);
+    if (player->stats.videoEnabled) {
+        SS4S_StatsCounterEndFrame(&player->stats.video, beginFrameResult);
+    }
+    SS4S_MutexUnlock(player->mutex);
 }
 
 void SS4S_VideoStatsReportFrame(SS4S_Player *player, uint32_t latencyUs) {
-    if (!SS4S_VideoStatsIsEnabled(player)) {
-        return;
+    SS4S_MutexLock(player->mutex);
+    if (player->stats.videoEnabled) {
+        SS4S_StatsCounterReportFrame(&player->stats.video, latencyUs);
     }
-    SS4S_MutexLockEx(player->mutex, NULL);
-    SS4S_StatsCounterReportFrame(&player->stats.video, latencyUs);
-    SS4S_MutexUnlockEx(player->mutex, NULL);
+    SS4S_MutexUnlock(player->mutex);
 }
 
 void SS4S_SetLoggingFunction(SS4S_LoggingFunction *function) {

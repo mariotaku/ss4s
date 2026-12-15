@@ -20,14 +20,22 @@ int main(int argc, char *argv[]) {
 
     SS4S_VideoInfo info = {.codec = SS4S_VIDEO_H264, .width = 1920, .height = 1080,
                            .frameRateNumerator = 60, .frameRateDenominator = 1};
-    assert(SS4S_PlayerVideoOpen(player, &info) == SS4S_VIDEO_OPEN_OK);
+    SS4S_VideoOpenResult openResult = SS4S_PlayerVideoOpen(player, &info);
+    if (openResult != SS4S_VIDEO_OPEN_OK) {
+        // No usable video driver in this environment: skip, like the other driver-dependent tests.
+        SS4S_PlayerClose(player);
+        SS4S_Quit();
+        return 127;
+    }
 
     int latency = 0;
-    assert(!SS4S_PlayerGetVideoLatency(player, 0, &latency));
+    bool hasLatency = SS4S_PlayerGetVideoLatency(player, 0, &latency);
+    assert(!hasLatency);
     // The average skips the newest sample (existing behaviour), so report two
     SS4S_VideoStatsReportFrame(player, 1234);
     SS4S_VideoStatsReportFrame(player, 1234);
-    assert(SS4S_PlayerGetVideoLatency(player, 0, &latency) && latency == 1234);
+    hasLatency = SS4S_PlayerGetVideoLatency(player, 0, &latency);
+    assert(hasLatency && latency == 1234);
 
     SS4S_PlayerSetVideoStatsEnabled(player, false);
     assert(!SS4S_VideoStatsIsEnabled(player));
@@ -35,13 +43,17 @@ int main(int argc, char *argv[]) {
     uint32_t token = SS4S_VideoStatsBeginFrame(player);
     assert(token == SS4S_VIDEO_STATS_NO_TOKEN);
     SS4S_VideoStatsEndFrame(player, token);
+    // Report twice: the average skips the newest sample, so one report would not show up anyway
+    SS4S_VideoStatsReportFrame(player, 99999);
     SS4S_VideoStatsReportFrame(player, 99999);
 
     SS4S_PlayerSetVideoStatsEnabled(player, true);
-    assert(SS4S_PlayerGetVideoLatency(player, 0, &latency) && latency == 1234); // nothing recorded while off
+    hasLatency = SS4S_PlayerGetVideoLatency(player, 0, &latency);
+    assert(hasLatency && latency == 1234); // nothing recorded while off
     // The no-token value must be ignored by EndFrame even when enabled again.
     SS4S_VideoStatsEndFrame(player, SS4S_VIDEO_STATS_NO_TOKEN);
-    assert(SS4S_PlayerGetVideoLatency(player, 0, &latency) && latency == 1234);
+    hasLatency = SS4S_PlayerGetVideoLatency(player, 0, &latency);
+    assert(hasLatency && latency == 1234);
 
     // A module loaded by an older libss4s has no IsEnabled and must be treated as enabled.
     SS4S_LibraryContext legacy = {0};

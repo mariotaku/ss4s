@@ -1,6 +1,6 @@
 #pragma once
 
-#include <stdatomic.h>
+#include <stdbool.h>
 #include "ss4s/modapi.h"
 #include "stats.h"
 #include "mutex.h"
@@ -18,7 +18,7 @@ struct SS4S_Player {
     SS4S_Mutex *mutex;
     struct {
         SS4S_StatsCounter video;
-        atomic_bool videoEnabled;
+        bool videoEnabled; // guarded by mutex
     } stats;
 };
 
