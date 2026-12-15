@@ -1,5 +1,8 @@
 /* The app can switch video stats off; the library-side hooks must then record nothing. */
 
+#ifdef NDEBUG
+#undef NDEBUG
+#endif
 #include <assert.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -37,15 +40,22 @@ int main(int argc, char *argv[]) {
     hasLatency = SS4S_PlayerGetVideoLatency(player, 0, &latency);
     assert(hasLatency && latency == 1234);
 
+    uint32_t pending = SS4S_VideoStatsBeginFrame(player);
+    assert(pending != SS4S_VIDEO_STATS_NO_TOKEN);
     SS4S_PlayerSetVideoStatsEnabled(player, false);
+
+    // Disabled callbacks must complete even while the non-recursive player mutex is held.
+    SS4S_MutexLock(player->mutex);
     assert(!SS4S_VideoStatsIsEnabled(player));
     assert(!SS4S_LibraryVideoStatsEnabled(&lib, player));
     uint32_t token = SS4S_VideoStatsBeginFrame(player);
     assert(token == SS4S_VIDEO_STATS_NO_TOKEN);
     SS4S_VideoStatsEndFrame(player, token);
+    SS4S_VideoStatsEndFrame(player, pending);
     // Report twice: the average skips the newest sample, so one report would not show up anyway
     SS4S_VideoStatsReportFrame(player, 99999);
     SS4S_VideoStatsReportFrame(player, 99999);
+    SS4S_MutexUnlock(player->mutex);
 
     SS4S_PlayerSetVideoStatsEnabled(player, true);
     hasLatency = SS4S_PlayerGetVideoLatency(player, 0, &latency);
@@ -55,10 +65,10 @@ int main(int argc, char *argv[]) {
     hasLatency = SS4S_PlayerGetVideoLatency(player, 0, &latency);
     assert(hasLatency && latency == 1234);
 
-    // A module loaded by an older libss4s has no IsEnabled and must be treated as enabled.
-    SS4S_LibraryContext legacy = {0};
+    // A full-sized context may omit the callback.
+    lib.VideoStats.IsEnabled = NULL;
     SS4S_PlayerSetVideoStatsEnabled(player, false);
-    assert(SS4S_LibraryVideoStatsEnabled(&legacy, player));
+    assert(SS4S_LibraryVideoStatsEnabled(&lib, player));
 
     SS4S_PlayerVideoClose(player);
     SS4S_PlayerClose(player);

@@ -86,9 +86,7 @@ static SS4S_VideoFeedResult FeedVideo(SS4S_VideoInstance *instance, const unsign
         return SS4S_VIDEO_FEED_ERROR;
     }
     uint64_t now = GetTimeUs();
-    // Sampling this hardware API after every frame adds work to the decode hot path.
-    // Keep updating the inter-frame interval even when we skip a stats query. The enabled check takes the player
-    // mutex, so it goes last and runs only about 10 times a second.
+    // Keep the frame interval current while disabled. Only an actual query starts the next 100 ms interval.
     if (context->lastFrameTime > 0 &&
         ndl_should_sample_render_stats(now, context->lastRenderStatsSampleTime) &&
         SS4S_LibraryVideoStatsEnabled(SS4S_NDL_webOS5_Lib, context->player)) {
