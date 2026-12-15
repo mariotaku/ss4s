@@ -40,8 +40,8 @@ ss4s_add_test(pcm_playback_mmal SOURCES test_h264_playback.c ARGS mmal)
 
 ss4s_add_test(h264_playback_lgnc SOURCES test_h264_playback.c ARGS lgnc)
 
-# The ndl-webos5 tunnel mode fix interposes a function of the Realtek GStreamer libraries, so it needs their mocks
-if (TARGET ss4s-module-ndl-webos5 AND TARGET gstrtk-plugins-mock)
+# The ndl-webos5 tunnel mode fix interposes a function of the Realtek GStreamer libraries, so it needs a mock of one
+if (TARGET ss4s-module-ndl-webos5 AND TARGET gstrtkaudio-mock)
     set(NDL_WEBOS5_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../modules/webos/ndl/webos5)
     add_library(ss4s-test-ndl-webos5-tunnel-fix MODULE ndl_webos5_tunnel_fix_module.c)
     target_include_directories(ss4s-test-ndl-webos5-tunnel-fix PRIVATE ${NDL_WEBOS5_DIR})
@@ -50,11 +50,10 @@ if (TARGET ss4s-module-ndl-webos5 AND TARGET gstrtk-plugins-mock)
     target_compile_definitions(ss4s-test-ndl-webos5-tunnel-fix PRIVATE NDL_DIRECTMEDIA_API_VERSION=2 _GNU_SOURCE)
 
     ss4s_add_test(ndl_webos5_tunnel_fix SOURCES test_ndl_webos5_tunnel_fix.c)
-    add_dependencies(${SS4S_TEST_CASE} ss4s-test-ndl-webos5-tunnel-fix gstrtk-plugins-mock)
+    add_dependencies(${SS4S_TEST_CASE} ss4s-test-ndl-webos5-tunnel-fix gstrtkaudio-mock)
     target_include_directories(${SS4S_TEST_CASE} SYSTEM PRIVATE ${NDL_DIRECTMEDIA_INCLUDE_DIRS})
     target_link_libraries(${SS4S_TEST_CASE} PRIVATE ${CMAKE_DL_LIBS})
     target_compile_definitions(${SS4S_TEST_CASE} PRIVATE NDL_DIRECTMEDIA_API_VERSION=2
             TUNNEL_FIX_MODULE="$<TARGET_FILE:ss4s-test-ndl-webos5-tunnel-fix>"
-            GSTRTK_PLUGINS_MOCK="$<TARGET_FILE:gstrtk-plugins-mock>"
             GSTRTKAUDIO_MOCK="$<TARGET_FILE:gstrtkaudio-mock>")
 endif ()

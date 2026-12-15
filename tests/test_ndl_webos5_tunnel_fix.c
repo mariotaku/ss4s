@@ -9,17 +9,11 @@
 
 #include "ss4s/logging.h"
 
-static void (*TunnelFixInstall)(void);
+#define HAVE_DECODER_SYMBOL "gst_rtk_audio_info_set_audio_have_decoder"
 
 static void (*TunnelFixBeforeLoad)(const NDL_DIRECTMEDIA_DATA_INFO_T *info);
 
-static void (*DecoderStart)(void);
-
-static void (*DecoderSetFormat)(int tunnelMode);
-
-static void (*DecoderStop)(void);
-
-static int (*SinkStart)(void);
+static void (*SetHaveDecoder)(void *info, int haveDecoder);
 
 static int NumEarlyTunnelLogs = 0;
 
@@ -42,23 +36,8 @@ static void *Symbol(void *lib, const char *name) {
     return symbol;
 }
 
-/** NDL loads the plugins when it builds its first pipeline, which is after the module was opened. */
-static void *LoadPlugins(void) {
-    void *plugins = dlopen(GSTRTK_PLUGINS_MOCK, RTLD_NOW);
-    assert(plugins != NULL);
-    DecoderStart = (void (*)(void)) Symbol(plugins, "mock_omxaudiodec_start");
-    DecoderSetFormat = (void (*)(int)) Symbol(plugins, "mock_omxaudiodec_set_format");
-    DecoderStop = (void (*)(void)) Symbol(plugins, "mock_omxaudiodec_stop");
-    SinkStart = (int (*)(void)) Symbol(plugins, "mock_rtkalsasink_start");
-    return plugins;
-}
-
-/**
- * Load the media, and run the pipeline in the order webOS 5 does when there is video: the sink starts before the
- * decoder gets to report the tunnel mode.
- * @return The tunnel mode the sink started in
- */
-static int LoadAndPlay(bool hasVideo, NDL_AUDIO_TYPE audioType, int channels) {
+/** Load the media, then start the audio decoder the way the GStreamer plugins call into the library */
+static void LoadAndStartDecoder(bool hasVideo, NDL_AUDIO_TYPE audioType, int channels) {
     NDL_DIRECTMEDIA_DATA_INFO_T info = {0};
     if (hasVideo) {
         info.video.type = NDL_VIDEO_TYPE_H264;
@@ -70,53 +49,51 @@ static int LoadAndPlay(bool hasVideo, NDL_AUDIO_TYPE audioType, int channels) {
         info.audio.type = audioType;
     }
     TunnelFixBeforeLoad(&info);
-
-    DecoderStart();
-    int tunnelMode = SinkStart();
-    DecoderSetFormat(1);
-    assert(SinkStart() == 1);
-    DecoderStop();
-    assert(SinkStart() == 0);
-    return tunnelMode;
+    SetHaveDecoder(NULL, 1);
 }
 
 int main(void) {
     void *module = dlopen(TUNNEL_FIX_MODULE, RTLD_NOW);
     assert(module != NULL);
     *(SS4S_LoggingFunction **) Symbol(module, "SS4S_NDL_webOS5_Log") = Log;
-    TunnelFixInstall = (void (*)(void)) Symbol(module, "SS4S_NDL_webOS5_TunnelFixInstall");
+    void (*install)(void) = (void (*)(void)) Symbol(module, "SS4S_NDL_webOS5_TunnelFixInstall");
     TunnelFixBeforeLoad = (void (*)(const NDL_DIRECTMEDIA_DATA_INFO_T *)) Symbol(module,
                                                                                "SS4S_NDL_webOS5_TunnelFixBeforeLoad");
 
-    // Without libgstrtkaudio there is nothing to fix, whatever is played
-    TunnelFixInstall();
-    void *plugins = LoadPlugins();
-    assert(LoadAndPlay(true, NDL_AUDIO_TYPE_OPUS, 6) == 0);
+    // Without libgstrtkaudio there is nothing to fix: the module stays in its local scope
+    install();
+    assert(dlsym(RTLD_DEFAULT, HAVE_DECODER_SYMBOL) == NULL);
     assert(NumEarlyTunnelLogs == 0);
-    assert(dlclose(plugins) == 0);
 
     // On a television the library is found by its name. Here it is opened first, so the name resolves to it.
+    // Its scope is local too, so the symbol is visible in the global scope only if the module was promoted to it,
+    // which is how the GStreamer plugins NDL loads later get bound to it.
     void *rtkAudio = dlopen(GSTRTKAUDIO_MOCK, RTLD_NOW | RTLD_LOCAL);
     assert(rtkAudio != NULL);
-    TunnelFixInstall();
-    assert(dlclose(rtkAudio) == 0);
-    plugins = LoadPlugins();
+    install();
+    SetHaveDecoder = (void (*)(void *, int)) Symbol(RTLD_DEFAULT, HAVE_DECODER_SYMBOL);
+    assert((void *) SetHaveDecoder == Symbol(module, HAVE_DECODER_SYMBOL));
+    assert(NumEarlyTunnelLogs == 0);
 
     // The load that loses its channels to the race
-    assert(LoadAndPlay(true, NDL_AUDIO_TYPE_OPUS, 6) == 1);
+    LoadAndStartDecoder(true, NDL_AUDIO_TYPE_OPUS, 6);
     assert(NumEarlyTunnelLogs == 1);
 
     // Loads that don't race, or have nothing to lose, run as the firmware does
-    assert(LoadAndPlay(false, NDL_AUDIO_TYPE_OPUS, 6) == 0);
-    assert(LoadAndPlay(true, NDL_AUDIO_TYPE_OPUS, 2) == 0);
-    assert(LoadAndPlay(true, NDL_AUDIO_TYPE_PCM, 0) == 0);
-    assert(LoadAndPlay(true, 0, 0) == 0);
+    LoadAndStartDecoder(false, NDL_AUDIO_TYPE_OPUS, 6);
+    LoadAndStartDecoder(true, NDL_AUDIO_TYPE_OPUS, 2);
+    LoadAndStartDecoder(true, NDL_AUDIO_TYPE_PCM, 0);
+    LoadAndStartDecoder(true, 0, 0);
     assert(NumEarlyTunnelLogs == 1);
 
     // Every load is decided on its own
-    assert(LoadAndPlay(true, NDL_AUDIO_TYPE_OPUS, 6) == 1);
+    LoadAndStartDecoder(true, NDL_AUDIO_TYPE_OPUS, 6);
     assert(NumEarlyTunnelLogs == 2);
 
-    assert(dlclose(plugins) == 0);
+    // The decoder stopping is not the start of anything
+    SetHaveDecoder(NULL, 0);
+    assert(NumEarlyTunnelLogs == 2);
+
+    assert(dlclose(rtkAudio) == 0);
     return 0;
 }

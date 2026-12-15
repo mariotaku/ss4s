@@ -21,5 +21,5 @@ add_mock(NDL_directmedia libndl-media NDL_directmedia_v1 NDL_directmedia_v2)
 set(NDL_DIRECTMEDIA_V1_LIBRARIES NDL_directmedia_v1 PARENT_SCOPE)
 set(NDL_DIRECTMEDIA_V2_LIBRARIES NDL_directmedia_v2 PARENT_SCOPE)
 
-# The Realtek GStreamer libraries that NDL loads into the app on a television
-add_subdirectory(gstrtk)
+# A stand-in for the Realtek GStreamer library that NDL loads into the app on a television
+add_subdirectory(gstrtkaudio)
