@@ -1,4 +1,10 @@
+/*
+ * Audio playback test. It plays sample.pcm through a real output device, so it is skipped
+ * (exit code 127) unless SS4S_TEST_AUDIO_OUTPUT=1 is set. SDL's "dummy" driver is no silent
+ * substitute: SDL 2.32 hangs in SDL_OpenAudio with the 240-sample buffer this test uses.
+ */
 #include <stdio.h>
+#include <stdlib.h>
 #include <assert.h>
 #include <stdint.h>
 #include <unistd.h>
@@ -12,6 +18,11 @@ int main(int argc, char *argv[]) {
     char driver[16] = {'\0'};
     single_test_infer_module(driver, sizeof(driver), "ss4s_test_pcm_playback_", argc, argv);
     printf("Request audio driver: %s\n", driver);
+    const char *realOutput = getenv("SS4S_TEST_AUDIO_OUTPUT");
+    if (realOutput == NULL || strcmp(realOutput, "1") != 0) {
+        printf("Skipping %s: set SS4S_TEST_AUDIO_OUTPUT=1 to play to the real output\n", driver);
+        return 127;
+    }
     if (!SS4S_ModuleAvailable(driver, SS4S_MODULE_CHECK_AUDIO)) {
         printf("Skipping unsupported audio driver: %s\n", driver);
         return 127;
