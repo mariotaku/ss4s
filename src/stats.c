@@ -3,6 +3,7 @@
 #include <time.h>
 #include <assert.h>
 
+#include "ss4s/stats.h"
 #include "stats.h"
 
 /* BeginFrame returns a 32-bit token that encodes the slot index in
@@ -50,6 +51,9 @@ uint32_t SS4S_StatsCounterBeginFrame(SS4S_StatsCounter *counter) {
 }
 
 void SS4S_StatsCounterEndFrame(SS4S_StatsCounter *counter, uint32_t beginFrameResult) {
+    if (beginFrameResult == SS4S_VIDEO_STATS_NO_TOKEN) {
+        return;
+    }
     size_t index = beginFrameResult & STATS_INDEX_MASK;
     if (index >= counter->capacity) {
         return;

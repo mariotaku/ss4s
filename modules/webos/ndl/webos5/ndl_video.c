@@ -88,7 +88,7 @@ static SS4S_VideoFeedResult FeedVideo(SS4S_VideoInstance *instance, const unsign
     uint64_t now = GetTimeUs();
     // Sampling this hardware API after every frame adds work to the decode hot path.
     // Keep updating the inter-frame interval even when we skip a stats query.
-    if (context->lastFrameTime > 0 &&
+    if (context->lastFrameTime > 0 && SS4S_LibraryVideoStatsEnabled(SS4S_NDL_webOS5_Lib, context->player) &&
         ndl_should_sample_render_stats(now, context->lastRenderStatsSampleTime)) {
         context->lastRenderStatsSampleTime = now;
         int renderBufferLength = 0;

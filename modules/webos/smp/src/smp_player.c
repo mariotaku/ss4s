@@ -161,7 +161,7 @@ static void LoadCallback(int type, int64_t numValue, const char *strValue, void 
     switch (type) {
         case STARFISH_EVENT_FRAMEREADY: {
             StarfishPlayerLock(ctx);
-            if (ctx->state == SMP_STATE_PLAYING) {
+            if (ctx->state == SMP_STATE_PLAYING && SS4S_LibraryVideoStatsEnabled(StarfishLibContext, ctx->player)) {
                 uint64_t ptsNow = StarfishPlayerGetTime() - ctx->openTime;
                 StarfishLibContext->VideoStats.ReportFrame(ctx->player, (ptsNow - numValue) / 1000);
             }

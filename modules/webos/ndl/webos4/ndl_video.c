@@ -59,9 +59,12 @@ static SS4S_VideoFeedResult FeedVideo(SS4S_VideoInstance *instance, const unsign
     if (!context->videoOpened) {
         return SS4S_VIDEO_FEED_NOT_READY;
     }
-    pthread_mutex_lock(&SS4S_NDL_webOS4_Lock);
-    unsigned long long userDataParam = SS4S_NDL_webOS4_LibContext->VideoStats.BeginFrame(context->player);
-    pthread_mutex_unlock(&SS4S_NDL_webOS4_Lock);
+    unsigned long long userDataParam = SS4S_VIDEO_STATS_NO_TOKEN;
+    if (SS4S_LibraryVideoStatsEnabled(SS4S_NDL_webOS4_LibContext, context->player)) {
+        pthread_mutex_lock(&SS4S_NDL_webOS4_Lock);
+        userDataParam = SS4S_NDL_webOS4_LibContext->VideoStats.BeginFrame(context->player);
+        pthread_mutex_unlock(&SS4S_NDL_webOS4_Lock);
+    }
     int rc = NDL_DirectVideoPlayWithCallback((void *) data, size, userDataParam);
     if (rc != 0) {
         return SS4S_VIDEO_FEED_ERROR;
@@ -122,6 +125,9 @@ static void FitVideo(const NDL_DIRECTVIDEO_DATA_INFO_T *info) {
 }
 
 static void VideoCallback(unsigned long long userdata) {
+    if ((uint32_t) userdata == SS4S_VIDEO_STATS_NO_TOKEN) {
+        return;
+    }
     pthread_mutex_lock(&SS4S_NDL_webOS4_Lock);
     if (CurrentContext) {
         SS4S_NDL_webOS4_LibContext->VideoStats.EndFrame(CurrentContext->player, (uint32_t) userdata);

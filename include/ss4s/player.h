@@ -49,6 +49,12 @@ void *SS4S_PlayerGetUserdata(SS4S_Player *player);
 
 bool SS4S_PlayerGetVideoLatency(SS4S_Player *player, int avgIntervalUs, int *latencyUs);
 
+/**
+ * Tell the library whether the app wants video stats (see SS4S_PlayerGetVideoLatency). Modules skip stats work
+ * while disabled. Enabled by default. Safe to call from any thread.
+ */
+void SS4S_PlayerSetVideoStatsEnabled(SS4S_Player *player, bool enabled);
+
 #ifdef __cplusplus
 }
 #endif
