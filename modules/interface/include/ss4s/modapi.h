@@ -134,8 +134,15 @@ typedef struct SS4S_LibraryContext {
         SS4S_VideoStatsBeginFrameFunction *BeginFrame;
         SS4S_VideoStatsEndFrameFunction *EndFrame;
         SS4S_VideoStatsReportFrameFunction *ReportFrame;
+        /* There is no layout or version check: modules must be built against the same libss4s that loads them */
+        SS4S_VideoStatsIsEnabledFunction *IsEnabled;
     } VideoStats;
 } SS4S_LibraryContext;
+
+/** Whether the app wants video stats for the player. A context without IsEnabled set counts as enabled. */
+static inline bool SS4S_LibraryVideoStatsEnabled(const SS4S_LibraryContext *lib, SS4S_Player *player) {
+    return lib->VideoStats.IsEnabled == NULL || lib->VideoStats.IsEnabled(player);
+}
 
 #define SS4S_EXPORTED __attribute__((unused, visibility("default")))
 

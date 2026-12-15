@@ -10,6 +10,7 @@ SS4S_Player *SS4S_PlayerOpen() {
     SS4S_Player *player = calloc(1, sizeof(SS4S_Player));
     assert(player != NULL);
     player->mutex = SS4S_MutexCreate();
+    player->stats.videoEnabled = true;
     SS4S_FeedGuardInit(&player->audio_guard);
     SS4S_FeedGuardInit(&player->video_guard);
     const SS4S_PlayerDriver *audioPlayerDriver = SS4S_GetAudioPlayerDriver();
@@ -106,6 +107,13 @@ void *SS4S_PlayerGetUserdata(SS4S_Player *player) {
     void *userdata = player->userdata;
     SS4S_MutexUnlock(player->mutex);
     return userdata;
+}
+
+void SS4S_PlayerSetVideoStatsEnabled(SS4S_Player *player, bool enabled) {
+    assert(player != NULL);
+    SS4S_MutexLock(player->mutex);
+    player->stats.videoEnabled = enabled;
+    SS4S_MutexUnlock(player->mutex);
 }
 
 bool SS4S_PlayerGetVideoLatency(SS4S_Player *player, int avgIntervalUs, int *latencyUs) {
