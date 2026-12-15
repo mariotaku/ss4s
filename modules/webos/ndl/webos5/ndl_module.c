@@ -1,5 +1,6 @@
 #include "ss4s/modapi.h"
 #include "ndl_common.h"
+#include "ndl_tunnel_fix.h"
 
 #include <stdlib.h>
 #include <assert.h>
@@ -18,6 +19,7 @@ SS4S_EXPORTED bool SS4S_ModuleOpen_NDL_WEBOS5(SS4S_Module *module, const SS4S_Li
     module->PlayerDriver = &SS4S_NDL_webOS5_PlayerDriver;
     module->AudioDriver = &SS4S_NDL_webOS5_AudioDriver;
     module->VideoDriver = &SS4S_NDL_webOS5_VideoDriver;
+    SS4S_NDL_webOS5_TunnelFixInstall();
     return true;
 }
 

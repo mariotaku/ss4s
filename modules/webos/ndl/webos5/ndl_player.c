@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "opus_empty.h"
+#include "ndl_tunnel_fix.h"
 
 static SS4S_PlayerContext *CreatePlayerContext(SS4S_Player *player);
 
@@ -101,6 +102,7 @@ static int LoadMedia(SS4S_PlayerContext *context) {
     }
     SS4S_NDL_webOS5_Log(SS4S_LogLevelInfo, "NDL", "NDL_DirectMediaLoad(video=%u (%d*%d), atype=%u)", info.video.type,
                         info.video.width, info.video.height, info.audio.type);
+    SS4S_NDL_webOS5_TunnelFixBeforeLoad(&info);
     if ((ret = NDL_DirectMediaLoad(&info, LoadCallback)) != 0) {
         SS4S_NDL_webOS5_Log(SS4S_LogLevelWarn, "NDL", "NDL_DirectMediaLoad returned %d: %s", ret,
                             NDL_DirectMediaGetError());
