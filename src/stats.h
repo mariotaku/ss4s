@@ -16,6 +16,9 @@ void SS4S_StatsCounterInit(SS4S_StatsCounter *counter, size_t capacity);
 
 void SS4S_StatsCounterDeinit(SS4S_StatsCounter *counter);
 
+/** Forget all recorded frames, keeping the buffer. */
+void SS4S_StatsCounterReset(SS4S_StatsCounter *counter);
+
 uint32_t SS4S_StatsCounterBeginFrame(SS4S_StatsCounter *counter);
 
 void SS4S_StatsCounterEndFrame(SS4S_StatsCounter *counter, uint32_t beginFrameResult);
