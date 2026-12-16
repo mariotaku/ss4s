@@ -128,18 +128,21 @@ struct SS4S_Module {
     const SS4S_VideoDriver *VideoDriver;
 };
 
+/** Build modules and libss4s against the same context layout. There is no size or version field. */
 typedef struct SS4S_LibraryContext {
     SS4S_LoggingFunction *Log;
     struct {
         SS4S_VideoStatsBeginFrameFunction *BeginFrame;
         SS4S_VideoStatsEndFrameFunction *EndFrame;
         SS4S_VideoStatsReportFrameFunction *ReportFrame;
-        /* There is no layout or version check: modules must be built against the same libss4s that loads them */
         SS4S_VideoStatsIsEnabledFunction *IsEnabled;
     } VideoStats;
 } SS4S_LibraryContext;
 
-/** Whether the app wants video stats for the player. A context without IsEnabled set counts as enabled. */
+/**
+ * A NULL IsEnabled callback defaults to enabled. The caller must supply a full SS4S_LibraryContext.
+ * Reading the field from an older, shorter context is already out of bounds.
+ */
 static inline bool SS4S_LibraryVideoStatsEnabled(const SS4S_LibraryContext *lib, SS4S_Player *player) {
     return lib->VideoStats.IsEnabled == NULL || lib->VideoStats.IsEnabled(player);
 }

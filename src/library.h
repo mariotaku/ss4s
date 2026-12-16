@@ -3,6 +3,7 @@
 #include <stdbool.h>
 #include "ss4s/modapi.h"
 #include "stats.h"
+#include "video_stats_flag.h"
 #include "mutex.h"
 #include "feed_guard.h"
 
@@ -18,7 +19,7 @@ struct SS4S_Player {
     SS4S_Mutex *mutex;
     struct {
         SS4S_StatsCounter video;
-        bool videoEnabled; // guarded by mutex
+        SS4S_VideoStatsFlag videoEnabled;
     } stats;
 };
 
