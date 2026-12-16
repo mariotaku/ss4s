@@ -37,6 +37,11 @@ void SS4S_StatsCounterDeinit(SS4S_StatsCounter *counter) {
     counter->index = 0;
 }
 
+void SS4S_StatsCounterReset(SS4S_StatsCounter *counter) {
+    counter->index = 0;
+    counter->size = 0;
+}
+
 uint32_t SS4S_StatsCounterBeginFrame(SS4S_StatsCounter *counter) {
     size_t index = NextIndex(counter);
     counter->index = index;

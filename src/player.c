@@ -112,6 +112,10 @@ void *SS4S_PlayerGetUserdata(SS4S_Player *player) {
 void SS4S_PlayerSetVideoStatsEnabled(SS4S_Player *player, bool enabled) {
     assert(player != NULL);
     SS4S_MutexLock(player->mutex);
+    if (enabled && !VideoStatsFlagLoad(&player->stats.videoEnabled)) {
+        // Samples from before stats were switched off would otherwise count towards the first average after
+        SS4S_StatsCounterReset(&player->stats.video);
+    }
     VideoStatsFlagStore(&player->stats.videoEnabled, enabled);
     SS4S_MutexUnlock(player->mutex);
 }

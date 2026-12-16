@@ -40,9 +40,16 @@ int main(int argc, char *argv[]) {
     hasLatency = SS4S_PlayerGetVideoLatency(player, 0, &latency);
     assert(hasLatency && latency == 1234);
 
+    // Enabling while already enabled keeps the samples
+    SS4S_PlayerSetVideoStatsEnabled(player, true);
+    hasLatency = SS4S_PlayerGetVideoLatency(player, 0, &latency);
+    assert(hasLatency && latency == 1234);
+
     uint32_t pending = SS4S_VideoStatsBeginFrame(player);
     assert(pending != SS4S_VIDEO_STATS_NO_TOKEN);
     SS4S_PlayerSetVideoStatsEnabled(player, false);
+    size_t sizeWhenDisabled = player->stats.video.size;
+    size_t indexWhenDisabled = player->stats.video.index;
 
     // Disabled callbacks must complete even while the non-recursive player mutex is held.
     SS4S_MutexLock(player->mutex);
@@ -55,15 +62,22 @@ int main(int argc, char *argv[]) {
     // Report twice: the average skips the newest sample, so one report would not show up anyway
     SS4S_VideoStatsReportFrame(player, 99999);
     SS4S_VideoStatsReportFrame(player, 99999);
+    // Nothing recorded while off
+    assert(player->stats.video.size == sizeWhenDisabled && player->stats.video.index == indexWhenDisabled);
     SS4S_MutexUnlock(player->mutex);
 
+    // Switching back on drops the samples from before it was switched off
     SS4S_PlayerSetVideoStatsEnabled(player, true);
     hasLatency = SS4S_PlayerGetVideoLatency(player, 0, &latency);
-    assert(hasLatency && latency == 1234); // nothing recorded while off
+    assert(!hasLatency);
+    SS4S_VideoStatsReportFrame(player, 4321);
+    SS4S_VideoStatsReportFrame(player, 4321);
+    hasLatency = SS4S_PlayerGetVideoLatency(player, 0, &latency);
+    assert(hasLatency && latency == 4321);
     // The no-token value must be ignored by EndFrame even when enabled again.
     SS4S_VideoStatsEndFrame(player, SS4S_VIDEO_STATS_NO_TOKEN);
     hasLatency = SS4S_PlayerGetVideoLatency(player, 0, &latency);
-    assert(hasLatency && latency == 1234);
+    assert(hasLatency && latency == 4321);
 
     // A full-sized context may omit the callback.
     lib.VideoStats.IsEnabled = NULL;
