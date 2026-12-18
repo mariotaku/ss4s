@@ -1,4 +1,5 @@
 #include "ndl_common.h"
+#include "ndl_pts.h"
 
 #include <stdlib.h>
 #include <assert.h>
@@ -47,9 +48,7 @@ int SS4S_NDL_webOS5_UnloadMedia(SS4S_PlayerContext *context) {
 uint64_t SS4S_NDL_webOS5_GetPts(const SS4S_PlayerContext *context) {
     struct timespec now;
     clock_gettime(CLOCK_MONOTONIC, &now);
-    uint64_t pts = (now.tv_sec * 1000) + (now.tv_nsec / 1000000) - context->mediaLoadedTime.tv_sec * 1000 -
-                   context->mediaLoadedTime.tv_nsec / 1000000;
-    return pts;
+    return SS4S_NDL_webOS5_PtsFromTimespecs(now, context->mediaLoadedTime);
 }
 
 static SS4S_PlayerContext *CreatePlayerContext(SS4S_Player *player) {

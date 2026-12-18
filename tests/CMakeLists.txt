@@ -36,6 +36,9 @@ target_include_directories(${SS4S_TEST_CASE} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}
 
 ss4s_add_test(video_concurrent_lifecycle_dummy SOURCES test_video_concurrent_lifecycle.c ARGS dummy)
 
+ss4s_add_test(ndl_pts SOURCES test_ndl_pts.c)
+target_include_directories(${SS4S_TEST_CASE} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../modules/webos/ndl/webos5)
+
 ss4s_add_test(pcm_playback_sdl SOURCES test_pcm_playback.c ARGS sdl)
 ss4s_add_test(pcm_playback_alsa SOURCES test_pcm_playback.c ARGS alsa)
 ss4s_add_test(pcm_playback_pulse SOURCES test_pcm_playback.c ARGS pulse)
