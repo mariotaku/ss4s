@@ -17,7 +17,9 @@ struct SS4S_PlayerContext {
     NDL_DIRECTMEDIA_DATA_INFO_T mediaInfo;
     struct SS4S_OpusEmpty *opusEmpty;
     struct SS4S_NDLOpusFix *opusFix;
+    pthread_mutex_t opusFixLock; // Acquire before SS4S_NDL_webOS5_Lock when both are needed.
     bool mediaLoaded;
+    uint64_t mediaLoadGen;
     struct timespec mediaLoadedTime;
     bool waitAudioVideoReady;
     int aspectRatio;

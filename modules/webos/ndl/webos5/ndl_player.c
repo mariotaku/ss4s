@@ -55,12 +55,14 @@ static SS4S_PlayerContext *CreatePlayerContext(SS4S_Player *player) {
     assert(ActivatePlayerContext == NULL);
     SS4S_PlayerContext *created = calloc(1, sizeof(SS4S_PlayerContext));
     created->player = player;
+    pthread_mutex_init(&created->opusFixLock, NULL);
     ActivatePlayerContext = created;
     return created;
 }
 
 static void DestroyPlayerContext(SS4S_PlayerContext *context) {
     UnloadMedia(context);
+    pthread_mutex_destroy(&context->opusFixLock);
     free(context);
     assert(context == ActivatePlayerContext);
     ActivatePlayerContext = NULL;
@@ -75,6 +77,7 @@ static int UnloadMedia(SS4S_PlayerContext *context) {
     if (context->mediaLoaded) {
         SS4S_NDL_webOS5_Log(SS4S_LogLevelInfo, "NDL", "Unloading media");
         context->mediaLoaded = false;
+        context->mediaLoadGen++;
         ret = NDL_DirectMediaUnload();
     }
     return ret;
@@ -126,6 +129,7 @@ static int LoadMedia(SS4S_PlayerContext *context) {
     }
 
     context->mediaLoaded = true;
+    context->mediaLoadGen++;
     return ret;
 }
 
