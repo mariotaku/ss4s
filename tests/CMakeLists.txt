@@ -34,6 +34,28 @@ ss4s_add_test(video_stats_enabled SOURCES test_video_stats_enabled.c)
 set_tests_properties(video_stats_enabled PROPERTIES TIMEOUT 15)
 target_include_directories(${SS4S_TEST_CASE} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../modules/interface/include)
 
+if (TARGET ss4s-module-ndl-webos5 AND CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT SS4S_TARGET_WEBOS)
+    add_executable(ss4s_test_ndl_webos5_audio
+            test_ndl_webos5_audio.c
+            ../modules/webos/ndl/webos5/ndl_audio.c
+            ../modules/webos/ndl/webos5/ndl_player.c
+            ../modules/webos/ndl/webos5/ndl_tunnel_fix.c)
+    add_test(ndl_webos5_audio ss4s_test_ndl_webos5_audio)
+    target_include_directories(ss4s_test_ndl_webos5_audio PRIVATE
+            ${TEST_INCLUDES}
+            ${CMAKE_CURRENT_SOURCE_DIR}/../modules/webos/ndl/webos5
+            ${CMAKE_CURRENT_SOURCE_DIR}/../modules/interface/include)
+    target_include_directories(ss4s_test_ndl_webos5_audio SYSTEM PRIVATE
+            ${NDL_DIRECTMEDIA_INCLUDE_DIRS}
+            "$<TARGET_PROPERTY:ss4s-opus-fix,INCLUDE_DIRECTORIES>")
+    target_compile_definitions(ss4s_test_ndl_webos5_audio PRIVATE NDL_DIRECTMEDIA_API_VERSION=2 _GNU_SOURCE)
+    target_link_libraries(ss4s_test_ndl_webos5_audio PRIVATE
+            ss4s-opus-fix ss4s-opus-empty ${TEST_LIBRARIES} ${CMAKE_DL_LIBS})
+    target_link_options(ss4s_test_ndl_webos5_audio PRIVATE
+            -Wl,--wrap=SS4S_NDLOpusFixProcess)
+    set_tests_properties(ndl_webos5_audio PROPERTIES TIMEOUT 15)
+endif ()
+
 ss4s_add_test(video_concurrent_lifecycle_dummy SOURCES test_video_concurrent_lifecycle.c ARGS dummy)
 
 ss4s_add_test(ndl_pts SOURCES test_ndl_pts.c)

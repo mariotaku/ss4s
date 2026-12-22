@@ -48,6 +48,7 @@ static SS4S_AudioCodec GetPreferredCodecs(const SS4S_AudioInfo *info) {
 static SS4S_AudioOpenResult OpenAudio(const SS4S_AudioInfo *info, SS4S_AudioInstance **instance,
                                       SS4S_PlayerContext *context) {
     SS4S_NDL_webOS5_Log(SS4S_LogLevelInfo, "NDL", "OpenAudio called");
+    pthread_mutex_lock(&context->opusFixLock);
     pthread_mutex_lock(&SS4S_NDL_webOS5_Lock);
     SS4S_AudioOpenResult result;
     switch (info->codec) {
@@ -118,45 +119,72 @@ static SS4S_AudioOpenResult OpenAudio(const SS4S_AudioInfo *info, SS4S_AudioInst
     result = SS4S_AUDIO_OPEN_OK;
 
     finish:
+    if (result != SS4S_AUDIO_OPEN_OK) {
+        if (context->opusFix) {
+            SS4S_NDLOpusFixDestroy(context->opusFix);
+            context->opusFix = NULL;
+        }
+        if (context->opusEmpty) {
+            SS4S_OpusEmptyDestroy(context->opusEmpty);
+            context->opusEmpty = NULL;
+        }
+    }
     pthread_mutex_unlock(&SS4S_NDL_webOS5_Lock);
+    pthread_mutex_unlock(&context->opusFixLock);
     SS4S_NDL_webOS5_Log(SS4S_LogLevelInfo, "NDL", "OpenAudio returned %d", result);
     return result;
 }
 
 static SS4S_AudioFeedResult FeedAudio(SS4S_AudioInstance *instance, const unsigned char *data, size_t size) {
+    SS4S_PlayerContext *context = (void *) instance;
+    pthread_mutex_lock(&context->opusFixLock);
     pthread_mutex_lock(&SS4S_NDL_webOS5_Lock);
-    const SS4S_PlayerContext *context = (void *) instance;
     if (!context->mediaLoaded) {
         pthread_mutex_unlock(&SS4S_NDL_webOS5_Lock);
+        pthread_mutex_unlock(&context->opusFixLock);
         return SS4S_AUDIO_FEED_NOT_READY;
     }
-    int rc;
     if (context->opusFix) {
+        uint64_t loadGen = context->mediaLoadGen;
+        pthread_mutex_unlock(&SS4S_NDL_webOS5_Lock);
+
+        /* Keep the converter and its output alive under opusFixLock.
+         * A media reload can take the NDL lock while the codec runs. */
         int fixedSize = SS4S_NDLOpusFixProcess(context->opusFix, data, size);
         if (fixedSize < 0) {
             SS4S_NDL_webOS5_Log(SS4S_LogLevelWarn, "NDL", "SS4S_NDLOpusFixProcess returned %d", fixedSize);
-            pthread_mutex_unlock(&SS4S_NDL_webOS5_Lock);
+            pthread_mutex_unlock(&context->opusFixLock);
             return SS4S_AUDIO_FEED_ERROR;
         }
         data = SS4S_NDLOpusFixGetBuffer(context->opusFix);
         size = fixedSize;
+
+        pthread_mutex_lock(&SS4S_NDL_webOS5_Lock);
+        if (!context->mediaLoaded || context->mediaLoadGen != loadGen) {
+            pthread_mutex_unlock(&SS4S_NDL_webOS5_Lock);
+            pthread_mutex_unlock(&context->opusFixLock);
+            return SS4S_AUDIO_FEED_NOT_READY;
+        }
     }
     uint64_t pts = SS4S_NDL_webOS5_GetPts(context);
-    rc = NDL_DirectAudioPlay((void *) data, size, (long long) pts);
+    int rc = NDL_DirectAudioPlay((void *) data, size, (long long) pts);
     if (rc != 0) {
         SS4S_NDL_webOS5_Log(SS4S_LogLevelWarn, "NDL", "NDL_DirectAudioPlay returned %d: %s", rc,
                             NDL_DirectMediaGetError());
         pthread_mutex_unlock(&SS4S_NDL_webOS5_Lock);
+        pthread_mutex_unlock(&context->opusFixLock);
         return SS4S_AUDIO_FEED_ERROR;
     }
     pthread_mutex_unlock(&SS4S_NDL_webOS5_Lock);
+    pthread_mutex_unlock(&context->opusFixLock);
     return SS4S_AUDIO_FEED_OK;
 }
 
 static void CloseAudio(SS4S_AudioInstance *instance) {
     SS4S_NDL_webOS5_Log(SS4S_LogLevelInfo, "NDL", "CloseAudio called");
-    pthread_mutex_lock(&SS4S_NDL_webOS5_Lock);
     SS4S_PlayerContext *context = (void *) instance;
+    pthread_mutex_lock(&context->opusFixLock);
+    pthread_mutex_lock(&SS4S_NDL_webOS5_Lock);
     context->mediaInfo.audio.type = 0;
     if (context->opusFix) {
         SS4S_NDLOpusFixDestroy(context->opusFix);
@@ -168,6 +196,7 @@ static void CloseAudio(SS4S_AudioInstance *instance) {
     }
     SS4S_NDL_webOS5_UnloadMedia(context);
     pthread_mutex_unlock(&SS4S_NDL_webOS5_Lock);
+    pthread_mutex_unlock(&context->opusFixLock);
 }
 
 
