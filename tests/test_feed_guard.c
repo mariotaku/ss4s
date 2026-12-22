@@ -581,6 +581,94 @@ static void test_concurrent_exclusive_ops_serialize(void) {
     SS4S_FeedGuardDeinit(&g);
 }
 
+typedef struct {
+    SS4S_FeedGuard *guard;
+    void *instance;
+    pthread_mutex_t *mu;
+    pthread_cond_t *cv;
+    bool *opened;
+} open_ctx_t;
+
+static void *open_thread(void *arg) {
+    open_ctx_t *ctx = arg;
+    bool ok = SS4S_FeedGuardOpen(ctx->guard, ctx->instance);
+    assert(ok);
+    pthread_mutex_lock(ctx->mu);
+    *ctx->opened = true;
+    pthread_cond_broadcast(ctx->cv);
+    pthread_mutex_unlock(ctx->mu);
+    return NULL;
+}
+
+static void test_pause_resume_on_closed_blocks_open(void) {
+    SS4S_FeedGuard g;
+    SS4S_FeedGuardInit(&g);
+    int fake = 7;
+
+    /* Pausing a closed guard still takes exclusive so Open must wait. */
+    SS4S_FeedGuardPause(&g);
+    assert(SS4S_FeedGuardAcquire(&g) == NULL);
+
+    pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
+    pthread_cond_t cv = PTHREAD_COND_INITIALIZER;
+    bool opened = false;
+    open_ctx_t ctx = {.guard = &g, .instance = &fake, .mu = &mu, .cv = &cv, .opened = &opened};
+
+    pthread_t t;
+    pthread_create(&t, NULL, open_thread, &ctx);
+    usleep(50 * 1000);
+    pthread_mutex_lock(&mu);
+    bool opened_too_early = opened;
+    pthread_mutex_unlock(&mu);
+    assert(!opened_too_early && "Open completed while guard was paused");
+
+    SS4S_FeedGuardResume(&g);
+    pthread_join(t, NULL);
+    assert(SS4S_FeedGuardAcquire(&g) == &fake);
+    SS4S_FeedGuardRelease(&g);
+    assert(SS4S_FeedGuardClose(&g) == &fake);
+    SS4S_FeedGuardDeinit(&g);
+}
+
+static void test_finish_close_exclusive(void) {
+    SS4S_FeedGuard g;
+    SS4S_FeedGuardInit(&g);
+    int fake = 11;
+    assert(SS4S_FeedGuardOpen(&g, &fake));
+
+    void *inst = SS4S_FeedGuardBeginExclusive(&g);
+    assert(inst == &fake);
+    assert(SS4S_FeedGuardAcquire(&g) == NULL);
+
+    SS4S_FeedGuardFinishCloseExclusive(&g);
+    assert(SS4S_FeedGuardAcquire(&g) == NULL);
+    assert(SS4S_FeedGuardClose(&g) == NULL);
+    assert(SS4S_FeedGuardOpen(&g, &fake));
+    assert(SS4S_FeedGuardClose(&g) == &fake);
+    SS4S_FeedGuardDeinit(&g);
+}
+
+static void test_begin_finish_open(void) {
+    SS4S_FeedGuard g;
+    SS4S_FeedGuardInit(&g);
+    int fake = 13;
+
+    /* Failed open (FinishOpen with NULL) leaves guard closed and reusable. */
+    assert(SS4S_FeedGuardBeginOpen(&g));
+    assert(SS4S_FeedGuardAcquire(&g) == NULL);
+    SS4S_FeedGuardFinishOpen(&g, NULL);
+    assert(SS4S_FeedGuardAcquire(&g) == NULL);
+
+    /* Successful open publishes instance and rejects double open. */
+    assert(SS4S_FeedGuardBeginOpen(&g));
+    SS4S_FeedGuardFinishOpen(&g, &fake);
+    assert(!SS4S_FeedGuardBeginOpen(&g));
+    assert(SS4S_FeedGuardAcquire(&g) == &fake);
+    SS4S_FeedGuardRelease(&g);
+    assert(SS4S_FeedGuardClose(&g) == &fake);
+    SS4S_FeedGuardDeinit(&g);
+}
+
 int main(void) {
     test_open_close_basic();
     printf("test_open_close_basic: OK\n");
@@ -610,5 +698,11 @@ int main(void) {
     printf("test_close_waits_for_exclusive: OK\n");
     test_concurrent_exclusive_ops_serialize();
     printf("test_concurrent_exclusive_ops_serialize: OK\n");
+    test_pause_resume_on_closed_blocks_open();
+    printf("test_pause_resume_on_closed_blocks_open: OK\n");
+    test_finish_close_exclusive();
+    printf("test_finish_close_exclusive: OK\n");
+    test_begin_finish_open();
+    printf("test_begin_finish_open: OK\n");
     return 0;
 }

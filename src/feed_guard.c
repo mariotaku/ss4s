@@ -22,6 +22,9 @@ void SS4S_FeedGuardDeinit(SS4S_FeedGuard *g) {
 bool SS4S_FeedGuardOpen(SS4S_FeedGuard *g, void *instance) {
     assert(instance != NULL);
     SS4S_MutexLockEx(g->mutex, NULL);
+    while (g->exclusive) {
+        SS4S_CondWait(g->drained, g->mutex);
+    }
     if (g->instance != NULL) {
         SS4S_MutexUnlockEx(g->mutex, NULL);
         return false;
@@ -64,9 +67,12 @@ void *SS4S_FeedGuardClose(SS4S_FeedGuard *g) {
         return NULL;
     }
     g->instance = NULL;
+    g->exclusive = true;
     while (g->in_flight > 0) {
         SS4S_CondWait(g->drained, g->mutex);
     }
+    g->exclusive = false;
+    SS4S_CondBroadcast(g->drained);
     SS4S_MutexUnlockEx(g->mutex, NULL);
     return inst;
 }
@@ -96,6 +102,59 @@ void *SS4S_FeedGuardBeginExclusive(SS4S_FeedGuard *g) {
 void SS4S_FeedGuardEndExclusive(SS4S_FeedGuard *g) {
     SS4S_MutexLockEx(g->mutex, NULL);
     assert(g->exclusive);
+    g->exclusive = false;
+    SS4S_CondBroadcast(g->drained);
+    SS4S_MutexUnlockEx(g->mutex, NULL);
+}
+
+void SS4S_FeedGuardPause(SS4S_FeedGuard *g) {
+    SS4S_MutexLockEx(g->mutex, NULL);
+    while (g->exclusive) {
+        SS4S_CondWait(g->drained, g->mutex);
+    }
+    g->exclusive = true;
+    while (g->in_flight > 0) {
+        SS4S_CondWait(g->drained, g->mutex);
+    }
+    SS4S_MutexUnlockEx(g->mutex, NULL);
+}
+
+void SS4S_FeedGuardResume(SS4S_FeedGuard *g) {
+    SS4S_FeedGuardEndExclusive(g);
+}
+
+bool SS4S_FeedGuardBeginOpen(SS4S_FeedGuard *g) {
+    SS4S_MutexLockEx(g->mutex, NULL);
+    while (g->exclusive) {
+        SS4S_CondWait(g->drained, g->mutex);
+    }
+    if (g->instance != NULL) {
+        SS4S_MutexUnlockEx(g->mutex, NULL);
+        return false;
+    }
+    g->exclusive = true;
+    while (g->in_flight > 0) {
+        SS4S_CondWait(g->drained, g->mutex);
+    }
+    SS4S_MutexUnlockEx(g->mutex, NULL);
+    return true;
+}
+
+void SS4S_FeedGuardFinishOpen(SS4S_FeedGuard *g, void *instance) {
+    SS4S_MutexLockEx(g->mutex, NULL);
+    assert(g->exclusive);
+    assert(g->instance == NULL);
+    g->instance = instance;
+    g->exclusive = false;
+    SS4S_CondBroadcast(g->drained);
+    SS4S_MutexUnlockEx(g->mutex, NULL);
+}
+
+void SS4S_FeedGuardFinishCloseExclusive(SS4S_FeedGuard *g) {
+    SS4S_MutexLockEx(g->mutex, NULL);
+    assert(g->exclusive);
+    assert(g->in_flight == 0);
+    g->instance = NULL;
     g->exclusive = false;
     SS4S_CondBroadcast(g->drained);
     SS4S_MutexUnlockEx(g->mutex, NULL);

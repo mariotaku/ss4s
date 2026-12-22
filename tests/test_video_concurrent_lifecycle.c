@@ -28,13 +28,17 @@
 #include <time.h>
 #include <unistd.h>
 
-#define FEEDERS 8
+#define VIDEO_FEEDERS 8
+#define AUDIO_FEEDERS 4
 #define TEST_DURATION_SECS 1
 
 static SS4S_Player *g_player;
 static atomic_bool g_stop;
+static atomic_bool g_stop_audio;
 static atomic_int g_feeds_total;
 static atomic_int g_feeds_not_ready;
+static atomic_int g_audio_feeds_total;
+static atomic_int g_audio_feeds_not_ready;
 static atomic_int g_toggles_total;
 static atomic_int g_resizes_total;
 
@@ -56,6 +60,19 @@ static void *feeder_thread(void *arg) {
             atomic_fetch_add(&g_feeds_not_ready, 1);
         }
         /* Don't sched_yield — we want maximum contention. */
+    }
+    return NULL;
+}
+
+static void *audio_feeder_thread(void *arg) {
+    (void) arg;
+    unsigned char dummy_buf[256] = {0};
+    while (!atomic_load(&g_stop_audio)) {
+        SS4S_AudioFeedResult r = SS4S_PlayerAudioFeed(g_player, dummy_buf, sizeof(dummy_buf));
+        atomic_fetch_add(&g_audio_feeds_total, 1);
+        if (r == SS4S_AUDIO_FEED_NOT_READY) {
+            atomic_fetch_add(&g_audio_feeds_not_ready, 1);
+        }
     }
     return NULL;
 }
@@ -105,11 +122,26 @@ int main(int argc, char *argv[]) {
         return 127;
     }
 
-    SS4S_Config config = {.videoDriver = driver};
+    bool has_audio = SS4S_ModuleAvailable(driver, SS4S_MODULE_CHECK_AUDIO);
+    SS4S_Config config = {
+            .audioDriver = has_audio ? driver : NULL,
+            .videoDriver = driver,
+    };
     SS4S_Init(argc, argv, &config);
     SS4S_PostInit(argc, argv);
     g_player = SS4S_PlayerOpen();
     assert(g_player != NULL);
+
+    if (has_audio) {
+        SS4S_AudioInfo audio_info = {
+                .codec = SS4S_AUDIO_PCM_S16LE,
+                .numOfChannels = 2,
+                .sampleRate = 48000,
+                .samplesPerFrame = 240,
+        };
+        SS4S_AudioOpenResult audio_open_result = SS4S_PlayerAudioOpen(g_player, &audio_info);
+        assert(audio_open_result == SS4S_AUDIO_OPEN_OK);
+    }
 
     SS4S_VideoInfo info = {
             .codec = SS4S_VIDEO_H264,
@@ -122,16 +154,26 @@ int main(int argc, char *argv[]) {
     assert(open_result == SS4S_VIDEO_OPEN_OK);
 
     atomic_store(&g_stop, false);
+    atomic_store(&g_stop_audio, false);
     atomic_store(&g_feeds_total, 0);
     atomic_store(&g_feeds_not_ready, 0);
+    atomic_store(&g_audio_feeds_total, 0);
+    atomic_store(&g_audio_feeds_not_ready, 0);
     atomic_store(&g_toggles_total, 0);
     atomic_store(&g_resizes_total, 0);
 
-    pthread_t feeders[FEEDERS];
+    pthread_t feeders[VIDEO_FEEDERS];
+    pthread_t audio_feeders[AUDIO_FEEDERS];
     pthread_t hdr_thread, size_thread;
-    for (int i = 0; i < FEEDERS; i++) {
+    for (int i = 0; i < VIDEO_FEEDERS; i++) {
         int rc = pthread_create(&feeders[i], NULL, feeder_thread, NULL);
         assert(rc == 0);
+    }
+    if (has_audio) {
+        for (int i = 0; i < AUDIO_FEEDERS; i++) {
+            int rc = pthread_create(&audio_feeders[i], NULL, audio_feeder_thread, NULL);
+            assert(rc == 0);
+        }
     }
     pthread_create(&hdr_thread, NULL, hdr_toggle_thread, NULL);
     pthread_create(&size_thread, NULL, size_change_thread, NULL);
@@ -140,23 +182,34 @@ int main(int argc, char *argv[]) {
     usleep(TEST_DURATION_SECS * 1000 * 1000);
     atomic_store(&g_stop, true);
 
-    for (int i = 0; i < FEEDERS; i++) {
+    for (int i = 0; i < VIDEO_FEEDERS; i++) {
         pthread_join(feeders[i], NULL);
     }
     pthread_join(hdr_thread, NULL);
     pthread_join(size_thread, NULL);
     int64_t elapsed_us = now_us() - start;
 
+    /* Close video while audio feeders are still active to also cover
+     * shared-context CloseVideo vs FeedAudio teardown races. */
     SS4S_PlayerVideoClose(g_player);
+    if (has_audio) {
+        atomic_store(&g_stop_audio, true);
+        for (int i = 0; i < AUDIO_FEEDERS; i++) {
+            pthread_join(audio_feeders[i], NULL);
+        }
+        SS4S_PlayerAudioClose(g_player);
+    }
     SS4S_PlayerClose(g_player);
     SS4S_Quit();
 
     int feeds = atomic_load(&g_feeds_total);
     int not_ready = atomic_load(&g_feeds_not_ready);
+    int audio_feeds = atomic_load(&g_audio_feeds_total);
+    int audio_not_ready = atomic_load(&g_audio_feeds_not_ready);
     int toggles = atomic_load(&g_toggles_total);
     int resizes = atomic_load(&g_resizes_total);
-    printf("ran %.2fs: %d feeds (%d returned NOT_READY), %d HDR toggles, %d size changes\n",
-           elapsed_us / 1e6, feeds, not_ready, toggles, resizes);
+    printf("ran %.2fs: %d video feeds (%d NOT_READY), %d audio feeds (%d NOT_READY), %d HDR toggles, %d size changes\n",
+           elapsed_us / 1e6, feeds, not_ready, audio_feeds, audio_not_ready, toggles, resizes);
 
     /* If FeedGuard correctly drained, the dummy would have aborted us
      * already if anything sneaked through. Assert we actually exercised
@@ -164,6 +217,12 @@ int main(int argc, char *argv[]) {
     assert(feeds > 0);
     assert(toggles > 0);
     assert(resizes > 0);
+    if (has_audio) {
+        assert(audio_feeds > 0);
+        if (audio_not_ready == 0) {
+            printf("WARNING: no audio NOT_READY returns observed\n");
+        }
+    }
     /* Some NOT_READY returns are expected — that's the FeedGuard
      * marking the exclusive window. If we got ZERO, it means the
      * exclusive ops never overlapped with Feeds and the test didn't
