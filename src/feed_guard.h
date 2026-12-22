@@ -82,3 +82,27 @@ void *SS4S_FeedGuardBeginExclusive(SS4S_FeedGuard *g);
 
 /* Release the exclusive lock taken by BeginExclusive. Feed resumes. */
 void SS4S_FeedGuardEndExclusive(SS4S_FeedGuard *g);
+
+/* Pause all Feeds (and serialize with other exclusive/close/open ops) even
+ * if the guard is currently closed. Used when a peer channel sharing the
+ * same underlying SS4S_PlayerContext is running a destructive op. Must be
+ * paired with SS4S_FeedGuardResume. */
+void SS4S_FeedGuardPause(SS4S_FeedGuard *g);
+
+/* Resume a guard paused by SS4S_FeedGuardPause. */
+void SS4S_FeedGuardResume(SS4S_FeedGuard *g);
+
+/* Begin an exclusive Open: waits for any active exclusive op, checks that
+ * the guard is currently closed, and marks it exclusive so driver->Open
+ * runs without racing other lifecycle ops. Returns false if already open.
+ * On true, caller MUST call SS4S_FeedGuardFinishOpen (passing NULL on
+ * open failure). */
+bool SS4S_FeedGuardBeginOpen(SS4S_FeedGuard *g);
+
+/* Complete an Open started via SS4S_FeedGuardBeginOpen. Publishes instance
+ * (or leaves it NULL on failure) and releases the exclusive lock. */
+void SS4S_FeedGuardFinishOpen(SS4S_FeedGuard *g, void *instance);
+
+/* Complete a close started via SS4S_FeedGuardBeginExclusive: atomically
+ * detach the instance (NULL) and release the exclusive lock. */
+void SS4S_FeedGuardFinishCloseExclusive(SS4S_FeedGuard *g);

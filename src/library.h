@@ -23,6 +23,10 @@ struct SS4S_Player {
     } stats;
 };
 
+static inline bool SS4S_PlayerHasSharedContext(const SS4S_Player *player) {
+    return player->context.video != NULL && player->context.video == player->context.audio;
+}
+
 const SS4S_AudioDriver *SS4S_GetAudioDriver();
 
 const SS4S_VideoDriver *SS4S_GetVideoDriver();
