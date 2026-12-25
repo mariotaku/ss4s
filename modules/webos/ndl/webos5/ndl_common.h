@@ -5,6 +5,9 @@
 
 #include "ss4s/modapi.h"
 #include "ndl_logging.h"
+#ifdef SS4S_NDL_BENCH_STATS
+#include "ndl_bench_stats.h"
+#endif
 
 extern bool SS4S_NDL_webOS5_Initialized;
 extern pthread_mutex_t SS4S_NDL_webOS5_Lock;
@@ -14,6 +17,9 @@ struct SS4S_PlayerContext {
     SS4S_Player *player;
     uint64_t lastFrameTime;
     uint64_t lastRenderStatsSampleTime;
+#ifdef SS4S_NDL_BENCH_STATS
+    SS4S_NdlBenchStats ndlBenchStats;
+#endif
     NDL_DIRECTMEDIA_DATA_INFO_T mediaInfo;
     struct SS4S_OpusEmpty *opusEmpty;
     struct SS4S_NDLOpusFix *opusFix;

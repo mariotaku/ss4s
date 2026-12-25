@@ -35,6 +35,9 @@ int SS4S_NDL_webOS5_ReloadMedia(SS4S_PlayerContext *context) {
     // Clear timing history across HDR toggles and resolution changes.
     context->lastFrameTime = 0;
     context->lastRenderStatsSampleTime = 0;
+#ifdef SS4S_NDL_BENCH_STATS
+    ss4s_ndl_bench_reset(&context->ndlBenchStats);
+#endif
     if (UnloadMedia(context) != 0) {
         return -1;
     }

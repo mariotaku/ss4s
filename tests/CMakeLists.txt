@@ -33,6 +33,7 @@ ss4s_add_test(ndl_render_stats_sampling SOURCES test_ndl_render_stats_sampling.c
 ss4s_add_test(video_stats_enabled SOURCES test_video_stats_enabled.c)
 set_tests_properties(video_stats_enabled PROPERTIES TIMEOUT 15)
 target_include_directories(${SS4S_TEST_CASE} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../modules/interface/include)
+ss4s_add_test(ndl_bench_stats SOURCES test_ndl_bench_stats.c)
 
 ss4s_add_test(video_concurrent_lifecycle_dummy SOURCES test_video_concurrent_lifecycle.c ARGS dummy)
 
