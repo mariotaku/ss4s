@@ -1,5 +1,6 @@
 #pragma once
 
+#include "end_of_sequence.h"
 #include "ss4s/modapi.h"
 #include <pthread.h>
 
@@ -25,6 +26,7 @@ struct SS4S_PlayerContext {
     bool hasAudio;
     SS4S_VideoInfo videoInfo;
     bool hasVideo;
+    SS4S_webOS_EndOfSequence endOfSequence;
 
     PlayerState state;
     uint64_t openTime;
@@ -45,7 +47,8 @@ bool StarfishPlayerLoadInner(SS4S_PlayerContext *ctx);
 
 bool StarfishPlayerUnloadInner(SS4S_PlayerContext *ctx);
 
-FeedResult StarfishPlayerFeed(SS4S_PlayerContext *ctx, const unsigned char *data, size_t size, int esData);
+FeedResult StarfishPlayerFeed(SS4S_PlayerContext *ctx, const unsigned char *data, size_t size, int esData,
+                              bool frameEnd);
 
 uint64_t StarfishPlayerGetTime();
 

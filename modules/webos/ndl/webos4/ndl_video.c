@@ -35,6 +35,7 @@ static SS4S_VideoOpenResult OpenVideo(const SS4S_VideoInfo *info, const SS4S_Vid
     context->videoInfo.width = info->width;
     context->videoInfo.height = info->height;
     context->aspectRatio = info->width * 100 / info->height;
+    SS4S_webOS_EndOfSequenceInit(&context->endOfSequence);
 
     if (NDL_DirectVideoOpen(&context->videoInfo) != 0) {
         result = SS4S_VIDEO_OPEN_ERROR;
@@ -54,7 +55,6 @@ static SS4S_VideoOpenResult OpenVideo(const SS4S_VideoInfo *info, const SS4S_Vid
 
 static SS4S_VideoFeedResult FeedVideo(SS4S_VideoInstance *instance, const unsigned char *data, size_t size,
                                       SS4S_VideoFeedFlags flags) {
-    (void) flags;
     SS4S_PlayerContext *context = (SS4S_PlayerContext *) instance;
     if (!context->videoOpened) {
         return SS4S_VIDEO_FEED_NOT_READY;
@@ -64,6 +64,9 @@ static SS4S_VideoFeedResult FeedVideo(SS4S_VideoInstance *instance, const unsign
         pthread_mutex_lock(&SS4S_NDL_webOS4_Lock);
         userDataParam = SS4S_NDL_webOS4_LibContext->VideoStats.BeginFrame(context->player);
         pthread_mutex_unlock(&SS4S_NDL_webOS4_Lock);
+    }
+    if (flags & SS4S_VIDEO_FEED_DATA_FRAME_END) {
+        data = SS4S_webOS_EndOfSequenceAppend(&context->endOfSequence, SS4S_VIDEO_H264, data, &size);
     }
     int rc = NDL_DirectVideoPlayWithCallback((void *) data, size, userDataParam);
     if (rc != 0) {

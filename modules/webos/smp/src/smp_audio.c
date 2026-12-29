@@ -65,7 +65,7 @@ static void AudioClose(SS4S_AudioInstance *instance) {
 }
 
 static SS4S_AudioFeedResult AudioFeed(SS4S_AudioInstance *instance, const unsigned char *data, size_t size) {
-    switch (StarfishPlayerFeed((SS4S_PlayerContext *) instance, data, size, 2)) {
+    switch (StarfishPlayerFeed((SS4S_PlayerContext *) instance, data, size, 2, false)) {
         case SMP_FEED_OK:
             return SS4S_AUDIO_FEED_OK;
         case SMP_FEED_NOT_READY:
