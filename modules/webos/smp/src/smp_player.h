@@ -1,7 +1,9 @@
 #pragma once
 
 #include "ss4s/modapi.h"
+#include "smp_video_info.h"
 #include <pthread.h>
+#include <stdatomic.h>
 
 typedef enum PlayerState {
     SMP_STATE_UNLOADED,
@@ -32,6 +34,10 @@ struct SS4S_PlayerContext {
     bool hdr, shouldStop;
 
     bool waitAudioVideoReady;
+
+    StarfishVideoInfoFilter videoInfoFilter;
+    /** Pass on the next video info even if it didn't change. Atomic, because it is set without the lock. */
+    atomic_bool videoInfoResend;
 
     struct StarfishMediaAPIs_C *api;
     struct StarfishResource *res;
