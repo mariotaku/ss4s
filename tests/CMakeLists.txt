@@ -47,6 +47,17 @@ ss4s_add_test(pcm_playback_mmal SOURCES test_h264_playback.c ARGS mmal)
 
 ss4s_add_test(h264_playback_lgnc SOURCES test_h264_playback.c ARGS lgnc)
 
+# Builds the module sources against an NDL with a real callback thread, which the shared mock does not have
+if (TARGET ss4s-module-ndl-webos4)
+    set(NDL_WEBOS4_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../modules/webos/ndl/webos4)
+    ss4s_add_test(ndl_webos4_close SOURCES test_ndl_webos4_close.c ${NDL_WEBOS4_DIR}/ndl_module.c
+            ${NDL_WEBOS4_DIR}/ndl_player.c ${NDL_WEBOS4_DIR}/ndl_audio.c ${NDL_WEBOS4_DIR}/ndl_video.c)
+    set_tests_properties(ndl_webos4_close PROPERTIES TIMEOUT 15)
+    target_include_directories(${SS4S_TEST_CASE} PRIVATE ${NDL_WEBOS4_DIR})
+    target_include_directories(${SS4S_TEST_CASE} SYSTEM PRIVATE ${NDL_DIRECTMEDIA_INCLUDE_DIRS})
+    target_link_libraries(${SS4S_TEST_CASE} PRIVATE ss4s-module-api ss4s-webos-utils ${CMAKE_DL_LIBS})
+endif ()
+
 # The ndl-webos5 tunnel mode fix interposes a function of the Realtek GStreamer libraries, so it needs a mock of one
 if (TARGET ss4s-module-ndl-webos5 AND TARGET gstrtkaudio-mock)
     set(NDL_WEBOS5_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../modules/webos/ndl/webos5)
