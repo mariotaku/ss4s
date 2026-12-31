@@ -56,6 +56,7 @@ macro(ss4s_add_driver_test NAME)
     target_compile_definitions(${SS4S_TEST_CASE} PRIVATE TEST_DRIVER_MODULE="$<TARGET_FILE:ss4s-test-driver>")
 endmacro()
 
+ss4s_add_driver_test(audio_capabilities SOURCES test_audio_capabilities.c)
 ss4s_add_driver_test(video_stats_during_open_close SOURCES test_video_stats_during_open_close.c)
 ss4s_add_driver_test(feed_during_audio_open_close_shared SOURCES test_feed_during_audio_open_close.c ARGS shared)
 ss4s_add_driver_test(feed_during_audio_open_close_independent
@@ -121,4 +122,15 @@ if (TARGET ss4s-module-ndl-webos5 AND TARGET gstrtkaudio-mock)
     target_compile_definitions(${SS4S_TEST_CASE} PRIVATE NDL_DIRECTMEDIA_API_VERSION=2
             TUNNEL_FIX_MODULE="$<TARGET_FILE:ss4s-test-ndl-webos5-tunnel-fix>"
             GSTRTKAUDIO_MOCK="$<TARGET_FILE:gstrtkaudio-mock>")
+endif ()
+
+if (TARGET ss4s-module-ndl-webos5)
+    set(NDL_WEBOS5_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../modules/webos/ndl/webos5)
+    ss4s_add_test(ndl_webos5_opus_layout SOURCES test_ndl_webos5_opus_layout.c ${NDL_WEBOS5_DIR}/ndl_module.c
+            ${NDL_WEBOS5_DIR}/ndl_player.c ${NDL_WEBOS5_DIR}/ndl_audio.c ${NDL_WEBOS5_DIR}/ndl_video.c
+            ${NDL_WEBOS5_DIR}/ndl_tunnel_fix.c)
+    target_include_directories(${SS4S_TEST_CASE} PRIVATE ${NDL_WEBOS5_DIR})
+    target_include_directories(${SS4S_TEST_CASE} SYSTEM PRIVATE ${NDL_DIRECTMEDIA_INCLUDE_DIRS})
+    target_link_libraries(${SS4S_TEST_CASE} PRIVATE ss4s-module-api ss4s-opus-empty ss4s-webos-utils ${CMAKE_DL_LIBS})
+    target_compile_definitions(${SS4S_TEST_CASE} PRIVATE NDL_DIRECTMEDIA_API_VERSION=2 _GNU_SOURCE)
 endif ()

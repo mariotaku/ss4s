@@ -30,6 +30,14 @@ static void DestroyPlayerContext(SS4S_PlayerContext *context) {
     free(context);
 }
 
+/* Like a driver that knows nothing about opusSurroundLayout */
+static bool GetAudioCapabilities(SS4S_AudioCapabilities *capabilities, SS4S_AudioCodec wantedCodecs) {
+    (void) wantedCodecs;
+    capabilities->codecs = SS4S_AUDIO_PCM_S16LE;
+    capabilities->maxChannels = 2;
+    return true;
+}
+
 static SS4S_AudioOpenResult OpenAudio(const SS4S_AudioInfo *info, SS4S_AudioInstance **instance,
                                       SS4S_PlayerContext *context) {
     (void) info;
@@ -77,6 +85,7 @@ static SS4S_PlayerDriver PlayerDriver = {
 };
 
 static const SS4S_AudioDriver AudioDriver = {
+        .GetCapabilities = GetAudioCapabilities,
         .Open = OpenAudio,
         .Feed = FeedAudio,
         .Close = CloseAudio,

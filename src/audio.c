@@ -1,4 +1,5 @@
 #include <assert.h>
+#include <string.h>
 #include "ss4s.h"
 #include "library.h"
 
@@ -7,6 +8,8 @@ bool SS4S_GetAudioCapabilitiesByCodecs(SS4S_AudioCapabilities *capabilities, SS4
     if (driver == NULL || driver->GetCapabilities == NULL) {
         return false;
     }
+    // Drivers only set the fields they know about
+    memset(capabilities, 0, sizeof(SS4S_AudioCapabilities));
     return driver->GetCapabilities(capabilities, codecs);
 }
 

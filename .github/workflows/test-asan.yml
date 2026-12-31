@@ -27,7 +27,7 @@ jobs:
       - name: Install Dependencies
         run: |
           sudo apt-get install -y -qq \
-            cmake ninja-build pkg-config libopus-dev
+            cmake ninja-build pkg-config
 
       - name: Configure
         # Same audio-module disable list as the non-ASan job — those

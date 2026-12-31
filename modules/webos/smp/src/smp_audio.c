@@ -2,6 +2,7 @@
 #include "StarfishMediaAPIs_C.h"
 #include "ss4s/modapi.h"
 #include "smp_player.h"
+#include "opus_layout.h"
 
 const char *StarfishAudioCodecName(SS4S_AudioCodec codec) {
     switch (codec) {
@@ -22,6 +23,7 @@ static bool GetAudioCapabilities(SS4S_AudioCapabilities *capabilities, SS4S_Audi
     (void) wantedCodecs;
     capabilities->codecs = SS4S_AUDIO_PCM_S16LE | SS4S_AUDIO_OPUS | SS4S_AUDIO_AAC | SS4S_AUDIO_AC3;
     capabilities->maxChannels = 6;
+    capabilities->opusSurroundLayout = SS4S_webOS_OpusSurroundLayout;
     return true;
 }
 

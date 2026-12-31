@@ -4,7 +4,14 @@
 
 #include "ndl_common.h"
 #include "opus_empty.h"
-#include "opus_fix.h"
+#include "opus_layout.h"
+
+typedef struct OpusConfig {
+    uint8_t channels;
+    uint8_t streamCount;
+    uint8_t coupledCount;
+    uint8_t mapping[6];
+} OpusConfig;
 
 static bool IsOpusPassthroughSupported(const OpusConfig *config);
 
@@ -35,6 +42,7 @@ static bool GetCapabilities(SS4S_AudioCapabilities *capabilities, SS4S_AudioCode
      * webOS should be able to down-mix that anyway.
      */
     capabilities->maxChannels = 6;
+    capabilities->opusSurroundLayout = SS4S_webOS_OpusSurroundLayout;
     return true;
 }
 
@@ -79,8 +87,19 @@ static SS4S_AudioOpenResult OpenAudio(const SS4S_AudioInfo *info, SS4S_AudioInst
                     .sampleRate = info->sampleRate / 1000.0,
             };
             if (info->codecData && info->codecDataLen) {
-                OpusConfig opusConfig;
+                OpusConfig opusConfig = {0};
                 if (!ParseOpusConfig(info->codecData, info->codecDataLen, &opusConfig)) {
+                    result = SS4S_AUDIO_OPEN_UNSUPPORTED_CODEC;
+                    goto finish;
+                }
+                if (opusConfig.channels == 6 && !IsOpusPassthroughSupported(&opusConfig)) {
+                    const uint8_t *got = opusConfig.mapping, *need = SS4S_webOS_OpusSurroundLayout.mapping;
+                    SS4S_NDL_webOS5_Log(SS4S_LogLevelWarn, "NDL", "Unsupported Opus 5.1 layout: got streams=%u "
+                                        "coupled=%u mapping={%u,%u,%u,%u,%u,%u}, need streams=%u coupled=%u "
+                                        "mapping={%u,%u,%u,%u,%u,%u}", opusConfig.streamCount, opusConfig.coupledCount,
+                                        got[0], got[1], got[2], got[3], got[4], got[5],
+                                        SS4S_webOS_OpusSurroundLayout.streams, SS4S_webOS_OpusSurroundLayout.coupled,
+                                        need[0], need[1], need[2], need[3], need[4], need[5]);
                     result = SS4S_AUDIO_OPEN_UNSUPPORTED_CODEC;
                     goto finish;
                 }
@@ -90,16 +109,6 @@ static SS4S_AudioOpenResult OpenAudio(const SS4S_AudioInfo *info, SS4S_AudioInst
                 if (!context->opusEmpty) {
                     result = SS4S_AUDIO_OPEN_ERROR;
                     goto finish;
-                }
-                if (opusConfig.channels == 6 && !IsOpusPassthroughSupported(&opusConfig)) {
-                    SS4S_NDL_webOS5_Log(SS4S_LogLevelWarn, "NDL",
-                                        "Channel config is not supported, enabling re-encoding. "
-                                        "This will introduce audio latency");
-                    context->opusFix = SS4S_NDLOpusFixCreate(&opusConfig);
-                    if (!context->opusFix) {
-                        result = SS4S_AUDIO_OPEN_ERROR;
-                        goto finish;
-                    }
                 }
             }
             context->mediaInfo.audio.opus = opusInfo;
@@ -111,6 +120,8 @@ static SS4S_AudioOpenResult OpenAudio(const SS4S_AudioInfo *info, SS4S_AudioInst
         }
     }
     if (SS4S_NDL_webOS5_ReloadMedia(context) != 0) {
+        SS4S_OpusEmptyDestroy(context->opusEmpty);
+        context->opusEmpty = NULL;
         result = SS4S_AUDIO_OPEN_ERROR;
         goto finish;
     }
@@ -130,19 +141,8 @@ static SS4S_AudioFeedResult FeedAudio(SS4S_AudioInstance *instance, const unsign
         pthread_mutex_unlock(&SS4S_NDL_webOS5_Lock);
         return SS4S_AUDIO_FEED_NOT_READY;
     }
-    int rc;
-    if (context->opusFix) {
-        int fixedSize = SS4S_NDLOpusFixProcess(context->opusFix, data, size);
-        if (fixedSize < 0) {
-            SS4S_NDL_webOS5_Log(SS4S_LogLevelWarn, "NDL", "SS4S_NDLOpusFixProcess returned %d", fixedSize);
-            pthread_mutex_unlock(&SS4S_NDL_webOS5_Lock);
-            return SS4S_AUDIO_FEED_ERROR;
-        }
-        data = SS4S_NDLOpusFixGetBuffer(context->opusFix);
-        size = fixedSize;
-    }
     uint64_t pts = SS4S_NDL_webOS5_GetPts(context);
-    rc = NDL_DirectAudioPlay((void *) data, size, (long long) pts);
+    int rc = NDL_DirectAudioPlay((void *) data, size, (long long) pts);
     if (rc != 0) {
         SS4S_NDL_webOS5_Log(SS4S_LogLevelWarn, "NDL", "NDL_DirectAudioPlay returned %d: %s", rc,
                             NDL_DirectMediaGetError());
@@ -158,10 +158,6 @@ static void CloseAudio(SS4S_AudioInstance *instance) {
     pthread_mutex_lock(&SS4S_NDL_webOS5_Lock);
     SS4S_PlayerContext *context = (void *) instance;
     context->mediaInfo.audio.type = 0;
-    if (context->opusFix) {
-        SS4S_NDLOpusFixDestroy(context->opusFix);
-        context->opusFix = NULL;
-    }
     if (context->opusEmpty) {
         SS4S_OpusEmptyDestroy(context->opusEmpty);
         context->opusEmpty = NULL;
@@ -172,15 +168,15 @@ static void CloseAudio(SS4S_AudioInstance *instance) {
 
 
 bool IsOpusPassthroughSupported(const OpusConfig *config) {
-    static const uint8_t wantedMapping[6] = {0, 1, 4, 5, 2, 3};
-    return config->streamCount == 4 && config->coupledCount == 2 && memcmp(config->mapping, wantedMapping, 6) == 0;
+    const SS4S_OpusLayout *wanted = &SS4S_webOS_OpusSurroundLayout;
+    return config->streamCount == wanted->streams && config->coupledCount == wanted->coupled &&
+           memcmp(config->mapping, wanted->mapping, wanted->channels) == 0;
 }
 
 bool ParseOpusConfig(const unsigned char *codecData, size_t codecDataLen, OpusConfig *config) {
     if (codecDataLen < 20 || memcmp(codecData, "OpusHead", 8) != 0) {
         return false;
     }
-    memcpy(&config->sampleRate, codecData + 12, 4);
     config->channels = codecData[9];
     config->streamCount = codecData[19];
     config->coupledCount = codecData[20];
