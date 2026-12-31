@@ -47,7 +47,6 @@ static SS4S_PlayerContext *CreatePlayer(SS4S_Player *player) {
         free(context);
         return NULL;
     }
-    context->openTime = StarfishPlayerGetTime();
     context->state = SMP_STATE_UNLOADED;
     return context;
 }
@@ -85,6 +84,8 @@ bool StarfishPlayerLoadInner(SS4S_PlayerContext *ctx) {
                                          ctx->hasVideo ? &ctx->videoInfo : NULL);
     const char *payload_str = jvalue_stringify(payload);
     StarfishLibContext->Log(SS4S_LogLevelInfo, "SMP", "Load(payload=%s)", payload_str);
+    // The media's time starts at 0 on every load, so the pts of the fed data has to as well
+    ctx->openTime = StarfishPlayerGetTime();
     if (StarfishMediaAPIs_load(ctx->api, payload_str, LoadCallback, ctx)) {
         result = true;
         StarfishLibContext->Log(SS4S_LogLevelInfo, "SMP", "Media loaded");
