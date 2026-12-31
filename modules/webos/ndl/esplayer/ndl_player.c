@@ -16,6 +16,7 @@ const SS4S_PlayerDriver SS4S_NDL_Esplayer_PlayerDriver = {
         .Create = CreatePlayerContext,
         .Destroy = DestroyPlayerContext,
         .SetWaitAudioVideoReady = PlayerSetWaitAudioVideoReady,
+        .SharedPipeline = true,
 };
 
 static int UnloadMedia(SS4S_PlayerContext *context);

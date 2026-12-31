@@ -190,7 +190,7 @@ int main(int argc, char *argv[]) {
     int64_t elapsed_us = now_us() - start;
 
     /* Close video while audio feeders are still active to also cover
-     * shared-context CloseVideo vs FeedAudio teardown races. */
+     * shared-pipeline CloseVideo vs FeedAudio teardown races. */
     SS4S_PlayerVideoClose(g_player);
     if (has_audio) {
         atomic_store(&g_stop_audio, true);

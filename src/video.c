@@ -24,7 +24,7 @@ SS4S_VideoOpenResult SS4S_PlayerVideoOpen(SS4S_Player *player, const SS4S_VideoI
         return SS4S_VIDEO_OPEN_ERROR;
     }
     assert(driver->Open != NULL);
-    bool shared = SS4S_PlayerHasSharedContext(player);
+    bool shared = SS4S_PlayerHasSharedPipeline(player);
     if (!SS4S_FeedGuardBeginOpen(&player->video_guard)) {
         return SS4S_VIDEO_OPEN_ERROR;
     }
@@ -77,9 +77,9 @@ bool SS4S_PlayerVideoSizeChanged(SS4S_Player *player, int width, int height) {
     /* SizeChanged on ndl and lgnc backends internally does a destructive
      * Close+Open of the decoder. Drain in-flight Feeds and block new
      * ones for the duration so they can't race with the teardown. When
-     * audio and video share a player context, pause audio too (always
+     * audio and video share a pipeline, pause audio too (always
      * locking video_guard before audio_guard to avoid deadlocks). */
-    bool shared = SS4S_PlayerHasSharedContext(player);
+    bool shared = SS4S_PlayerHasSharedPipeline(player);
     SS4S_VideoInstance *video = SS4S_FeedGuardBeginExclusive(&player->video_guard);
     if (video == NULL) {
         return false;
@@ -102,9 +102,9 @@ bool SS4S_PlayerVideoSizeChanged(SS4S_Player *player, int width, int height) {
 bool SS4S_PlayerVideoSetHDRInfo(SS4S_Player *player, const SS4S_VideoHDRInfo *info) {
     /* SetHDRInfo on ndl-webos5 with info==NULL triggers an internal
      * Unload+Load of the NDL pipeline (affecting both video and audio on
-     * a shared context). Treat the entire call as exclusive so an
+     * a shared pipeline). Treat the entire call as exclusive so an
      * in-flight Feed cannot run on the half-destroyed decoder. */
-    bool shared = SS4S_PlayerHasSharedContext(player);
+    bool shared = SS4S_PlayerHasSharedPipeline(player);
     SS4S_VideoInstance *video = SS4S_FeedGuardBeginExclusive(&player->video_guard);
     if (video == NULL) {
         return false;
@@ -140,7 +140,7 @@ bool SS4S_PlayerVideoSetDisplayArea(SS4S_Player *player, const SS4S_VideoRect *s
 }
 
 bool SS4S_PlayerVideoClose(SS4S_Player *player) {
-    bool shared = SS4S_PlayerHasSharedContext(player);
+    bool shared = SS4S_PlayerHasSharedPipeline(player);
     SS4S_VideoInstance *video = SS4S_FeedGuardBeginExclusive(&player->video_guard);
     if (video == NULL) {
         return false;

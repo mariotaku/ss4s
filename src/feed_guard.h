@@ -85,8 +85,8 @@ void SS4S_FeedGuardEndExclusive(SS4S_FeedGuard *g);
 
 /* Pause all Feeds (and serialize with other exclusive/close/open ops) even
  * if the guard is currently closed. Used when a peer channel sharing the
- * same underlying SS4S_PlayerContext is running a destructive op. Must be
- * paired with SS4S_FeedGuardResume. */
+ * same pipeline is running a destructive op. Must be paired with
+ * SS4S_FeedGuardResume. */
 void SS4S_FeedGuardPause(SS4S_FeedGuard *g);
 
 /* Resume a guard paused by SS4S_FeedGuardPause. */

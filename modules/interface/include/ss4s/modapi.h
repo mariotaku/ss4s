@@ -36,6 +36,12 @@ typedef struct SS4S_PlayerDriver {
     void (*Destroy)(SS4S_PlayerContext *context);
 
     void (*SetWaitAudioVideoReady)(SS4S_PlayerContext *context, bool option);
+
+    /**
+     * Audio and video go through one pipeline, so opening, closing or reloading one of them interrupts the other, and
+     * SS4S stops feeding both meanwhile. Leave it false if they are decoded independently.
+     */
+    bool SharedPipeline;
 } SS4S_PlayerDriver;
 
 typedef struct SS4S_AudioInstance SS4S_AudioInstance;
