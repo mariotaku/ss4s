@@ -34,7 +34,7 @@ struct SS4S_PlayerContext {
     PlayerState state;
     uint64_t openTime;
     int aspectRatio;
-    bool hdr, shouldStop;
+    bool hdr;
     /** Set by a reload during playback, the new load can only start decoding at a keyframe */
     bool needKeyframe;
 

@@ -125,10 +125,6 @@ FeedResult StarfishPlayerFeed(SS4S_PlayerContext *ctx, const unsigned char *data
         StarfishPlayerUnlock(ctx);
         return SMP_FEED_OK;
     }
-    if (ctx->shouldStop) {
-        StarfishPlayerUnlock(ctx);
-        return SMP_FEED_ERROR;
-    }
     if (ctx->state == SMP_STATE_UNLOADED) {
         StarfishPlayerUnlock(ctx);
         return SMP_FEED_NOT_READY;

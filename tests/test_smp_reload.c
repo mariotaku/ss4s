@@ -17,6 +17,7 @@ extern const SS4S_AudioDriver StarfishAudioDriver;
 static char calls[32];
 static int feeds, failures;
 static bool feedFails;
+static bool loadFails;
 static unsigned long long lastPts;
 
 #define TEN_SECONDS 10000000000ULL
@@ -59,7 +60,7 @@ bool StarfishMediaAPIs_load(StarfishMediaAPIs_C *api, const char *payload, Starf
                             void *data) {
     (void) api, (void) payload, (void) callback, (void) data;
     Record('L');
-    return true;
+    return !loadFails;
 }
 
 bool StarfishMediaAPIs_unload(StarfishMediaAPIs_C *api) {
@@ -151,11 +152,13 @@ const SS4S_LibraryContext *StarfishLibContext = &library;
 
 static const SS4S_VideoInfo videoInfo = {.codec = SS4S_VIDEO_H265, .width = 1920, .height = 1080};
 static const SS4S_AudioInfo audioInfo = {.codec = SS4S_AUDIO_PCM_S16LE, .numOfChannels = 2, .sampleRate = 48000};
+static const SS4S_VideoHDRInfo hdrInfo = {0};
 
 static SS4S_PlayerContext *CreatePlayer(void) {
     memset(calls, 0, sizeof(calls));
     feeds = 0;
     feedFails = false;
+    loadFails = false;
     SS4S_PlayerContext *player = StarfishPlayerDriver.Create(NULL);
     assert(player != NULL);
     return player;
@@ -194,6 +197,10 @@ static void CheckWaitsForKeyframe(SS4S_VideoInstance *video) {
         CHECK(Feed(video, SS4S_VIDEO_FEED_DATA_NONE) == SS4S_VIDEO_FEED_REQUEST_KEYFRAME);
     }
     CHECK(feeds == before);
+}
+
+static bool SetHDR(SS4S_VideoInstance *video, bool on) {
+    return StarfishVideoDriver.SetHDRInfo(video, on ? &hdrInfo : NULL);
 }
 
 /** Pretend the player was opened 10 s ago, and check that the fed pts shows it */
@@ -267,8 +274,84 @@ static void SizeChangedWaitsForKeyframe(void) {
     Destroy(player, video);
 }
 
+static void HdrOnThenOff(void) {
+    SS4S_PlayerContext *player = CreatePlayer();
+    SS4S_VideoInstance *video = OpenVideo(player);
+    CHECK(FeedPlays(video));
+    CHECK(SetHDR(video, true));
+    Age(player, video);
+    CHECK(SetHDR(video, false));
+    CHECK(strcmp(calls, "LUL") == 0);
+    CheckWaitsForKeyframe(video);
+    CheckClockRestarted(video, SS4S_VIDEO_FEED_DATA_KEYFRAME);
+    CHECK(FeedPlays(video));
+    Destroy(player, video);
+}
+
+static void HdrNeverOn(void) {
+    SS4S_PlayerContext *player = CreatePlayer();
+    SS4S_VideoInstance *video = OpenVideo(player);
+    CHECK(FeedPlays(video));
+    CHECK(SetHDR(video, false));
+    CHECK(strcmp(calls, "L") == 0);
+    CHECK(FeedPlays(video));
+    Destroy(player, video);
+}
+
+static void HdrTwiceThenReopen(void) {
+    SS4S_PlayerContext *player = CreatePlayer();
+    SS4S_VideoInstance *video = OpenVideo(player);
+    for (int i = 0; i < 2; i++) {
+        CHECK(SetHDR(video, true));
+        CHECK(FeedPlays(video));
+        CHECK(SetHDR(video, false));
+        CheckWaitsForKeyframe(video);
+        CHECK(KeyframePlays(video));
+        CHECK(FeedPlays(video));
+    }
+    CHECK(strcmp(calls, "LULUL") == 0);
+    StarfishVideoDriver.Close(video);
+    video = OpenVideo(player);
+    CHECK(FeedPlays(video));
+    Destroy(player, video);
+}
+
+static void HdrWhileWaitingForAudio(void) {
+    SS4S_PlayerContext *player = CreatePlayer();
+    StarfishPlayerDriver.SetWaitAudioVideoReady(player, true);
+    SS4S_VideoInstance *video = OpenVideo(player);
+    CHECK(SetHDR(video, true));
+    CHECK(SetHDR(video, false));
+    CHECK(strcmp(calls, "") == 0);
+    SS4S_AudioInstance *audio = NULL;
+    CHECK(StarfishAudioDriver.Open(&audioInfo, &audio, player) == SS4S_AUDIO_OPEN_OK);
+    CHECK(strcmp(calls, "L") == 0);
+    CHECK(FeedPlays(video));
+    StarfishAudioDriver.Close(audio);
+    Destroy(player, video);
+}
+
+static void LoadFailsOnHdrOff(void) {
+    SS4S_PlayerContext *player = CreatePlayer();
+    SS4S_VideoInstance *video = OpenVideo(player);
+    CHECK(SetHDR(video, true));
+    CHECK(FeedPlays(video));
+    loadFails = true;
+    CHECK(!SetHDR(video, false));
+    CHECK(strcmp(calls, "LUL") == 0);
+    int before = feeds;
+    CHECK(Feed(video, SS4S_VIDEO_FEED_DATA_NONE) == SS4S_VIDEO_FEED_NOT_READY);
+    CHECK(feeds == before);
+    Destroy(player, video);
+}
+
 int main(void) {
     setenv("APPID", "test", 1);
+    HdrOnThenOff();
+    HdrNeverOn();
+    HdrTwiceThenReopen();
+    HdrWhileWaitingForAudio();
+    LoadFailsOnHdrOff();
     SizeChangedRestartsClock();
     ReopenRestartsClock();
     SizeChangedWaitsForKeyframe();

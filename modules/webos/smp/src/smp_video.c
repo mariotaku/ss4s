@@ -112,14 +112,14 @@ static bool SetHDRInfo(SS4S_VideoInstance *instance, const SS4S_VideoHDRInfo *in
         StarfishVideoInfoForget(&ctx->videoInfoFilter);
     }
     ctx->hdr = hdr;
-    if (shouldReload) {
-        ctx->shouldStop = true;
-        StarfishPlayerUnlock(ctx);
-        return true;
-    }
     if (!hdr) {
+        bool result = true;
+        // The TV has no call to leave HDR mode for a loaded media, so load it again
+        if (shouldReload && ctx->state != SMP_STATE_UNLOADED) {
+            result = StarfishPlayerReloadInner(ctx);
+        }
         StarfishPlayerUnlock(ctx);
-        return true;
+        return result;
     }
     assert(info != NULL);
     jvalue_ref info_json = jobject_create_var(
