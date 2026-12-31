@@ -44,8 +44,10 @@ struct SS4S_PlayerContext {
     /** Pass on the next video info even if it didn't change. Atomic, because it is set without the lock. */
     atomic_bool videoInfoResend;
 
+    /** NULL, both of them, if creating new ones for a load failed */
     struct StarfishMediaAPIs_C *api;
     struct StarfishResource *res;
+    bool loadCalled;
 
 };
 extern const SS4S_LibraryContext *StarfishLibContext;

@@ -152,7 +152,7 @@ static bool SetHDRInfo(SS4S_VideoInstance *instance, const SS4S_VideoHDRInfo *in
     );
     const char *payload = jvalue_stringify(info_json);
     StarfishLibContext->Log(SS4S_LogLevelInfo, "SMP", "SetHDRInfo(payload=%s)", payload);
-    bool result = StarfishMediaAPIs_setHdrInfo(ctx->api, payload);
+    bool result = ctx->api != NULL && StarfishMediaAPIs_setHdrInfo(ctx->api, payload);
     j_release(&info_json);
     StarfishPlayerUnlock(ctx);
     return result;

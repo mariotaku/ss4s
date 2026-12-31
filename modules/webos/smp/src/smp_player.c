@@ -20,6 +20,30 @@ static jvalue_ref AudioCreateAacInfo(const SS4S_AudioInfo *audioInfo);
 
 static jvalue_ref AudioCreateAc3PlusInfo(const SS4S_AudioInfo *audioInfo);
 
+/** Create the LG player objects, replacing any old ones. Both are set afterwards, or neither is. */
+static bool CreatePlayerObjects(SS4S_PlayerContext *ctx) {
+    if (ctx->api != NULL) {
+        StarfishMediaAPIs_destroy(ctx->api);
+    }
+    ctx->api = StarfishMediaAPIs_create(NULL);
+    if (ctx->res != NULL) {
+        StarfishResourceDestroy(ctx->res);
+        ctx->res = NULL;
+    }
+    if (ctx->api == NULL) {
+        StarfishLibContext->Log(SS4S_LogLevelError, "SMP", "Failed to instantiate media APIs");
+        return false;
+    }
+    ctx->res = StarfishResourceCreate(ctx->appId);
+    if (ctx->res == NULL) {
+        StarfishLibContext->Log(SS4S_LogLevelError, "SMP", "Failed to allocate resource");
+        StarfishMediaAPIs_destroy(ctx->api);
+        ctx->api = NULL;
+        return false;
+    }
+    return true;
+}
+
 static SS4S_PlayerContext *CreatePlayer(SS4S_Player *player) {
     const char *appId = getenv("APPID");
     if (appId == NULL) {
@@ -30,19 +54,8 @@ static SS4S_PlayerContext *CreatePlayer(SS4S_Player *player) {
     pthread_mutex_init(&context->lock, NULL);
     context->player = player;
 
-    context->api = StarfishMediaAPIs_create(NULL);
-    if (context->api == NULL) {
-        StarfishLibContext->Log(SS4S_LogLevelError, "SMP", "Failed to instantiate media APIs");
+    if (!CreatePlayerObjects(context)) {
         free(context->appId);
-        pthread_mutex_destroy(&context->lock);
-        free(context);
-        return NULL;
-    }
-    context->res = StarfishResourceCreate(context->appId);
-    if (context->res == NULL) {
-        StarfishLibContext->Log(SS4S_LogLevelError, "SMP", "Failed to allocate resource");
-        free(context->appId);
-        StarfishMediaAPIs_destroy(context->api);
         pthread_mutex_destroy(&context->lock);
         free(context);
         return NULL;
@@ -56,7 +69,9 @@ static void DestroyPlayer(SS4S_PlayerContext *context) {
     if (context->api != NULL) {
         StarfishMediaAPIs_destroy(context->api);
     }
-    StarfishResourceDestroy(context->res);
+    if (context->res != NULL) {
+        StarfishResourceDestroy(context->res);
+    }
     StarfishVideoInfoReset(&context->videoInfoFilter);
     free(context->appId);
     SS4S_webOS_EndOfSequenceFree(&context->endOfSequence);
@@ -75,6 +90,12 @@ bool StarfishPlayerLoadInner(SS4S_PlayerContext *ctx) {
         return false;
     }
     bool result = false;
+#ifdef SS4S_SMP_NEW_PLAYER_PER_LOAD
+    // On webOS 3 and 4, objects that loaded before send no video info for the next media, so it stays muted on webOS 3
+    if (ctx->loadCalled && !CreatePlayerObjects(ctx)) {
+        return false;
+    }
+#endif
     StarfishVideoInfoReset(&ctx->videoInfoFilter);
     StarfishMediaAPIs_notifyForeground(ctx->api);
     StarfishResourceSetMediaId(ctx->res, StarfishMediaAPIs_getMediaID(ctx->api));
@@ -86,6 +107,7 @@ bool StarfishPlayerLoadInner(SS4S_PlayerContext *ctx) {
     StarfishLibContext->Log(SS4S_LogLevelInfo, "SMP", "Load(payload=%s)", payload_str);
     // The media's time starts at 0 on every load, so the pts of the fed data has to as well
     ctx->openTime = StarfishPlayerGetTime();
+    ctx->loadCalled = true;
     if (StarfishMediaAPIs_load(ctx->api, payload_str, LoadCallback, ctx)) {
         result = true;
         StarfishLibContext->Log(SS4S_LogLevelInfo, "SMP", "Media loaded");

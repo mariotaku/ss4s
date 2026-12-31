@@ -1,5 +1,6 @@
 // A reload has to leave the SMP player able to play, with its time stamps starting at 0 again. The module sources are
-// built against the stand-ins for Starfish below.
+// built against the stand-ins for Starfish below. It is built twice, as some modules use new player objects for each
+// load.
 
 #include "smp_player.h"
 #include "smp_resource.h"
@@ -17,7 +18,26 @@ extern const SS4S_AudioDriver StarfishAudioDriver;
 static char calls[32];
 static int feeds, failures;
 static bool feedFails;
-static bool loadFails;
+static bool loadFails, apiCreateFails, resourceCreateFails;
+static int apisCreated, apisAlive, resourcesCreated, resourcesAlive;
+
+#ifdef SS4S_SMP_NEW_PLAYER_PER_LOAD
+#define NEW_PLAYER_PER_LOAD true
+#else
+#define NEW_PLAYER_PER_LOAD false
+#endif
+
+struct StarfishMediaAPIs_C {
+    int loads;
+    bool loaded;
+};
+
+struct StarfishResource {
+    bool loaded;
+};
+
+/** The resource in use, to know whether it was told about the unload before it went away */
+static StarfishResource *currentResource;
 static unsigned long long lastPts;
 
 #define TEN_SECONDS 10000000000ULL
@@ -38,11 +58,16 @@ static void Record(char call) {
 
 StarfishMediaAPIs_C *StarfishMediaAPIs_create(const char *uid) {
     (void) uid;
-    return (StarfishMediaAPIs_C *) 1;
+    if (apiCreateFails) {
+        return NULL;
+    }
+    apisCreated++;
+    apisAlive++;
+    return calloc(1, sizeof(StarfishMediaAPIs_C));
 }
 
 bool StarfishMediaAPIs_feed(StarfishMediaAPIs_C *api, const char *payload, char *result, size_t resultLen) {
-    (void) api;
+    CHECK(api->loaded);
     feeds++;
     const char *pts = strstr(payload, "\"pts\":");
     assert(pts != NULL);
@@ -58,13 +83,18 @@ const char *StarfishMediaAPIs_getMediaID(StarfishMediaAPIs_C *api) {
 
 bool StarfishMediaAPIs_load(StarfishMediaAPIs_C *api, const char *payload, StarfishMediaAPIs_callbackWithData *callback,
                             void *data) {
-    (void) api, (void) payload, (void) callback, (void) data;
+    (void) payload, (void) callback, (void) data;
     Record('L');
+    CHECK(!api->loaded);
+    CHECK(!NEW_PLAYER_PER_LOAD || api->loads == 0);
+    api->loads++;
+    api->loaded = !loadFails;
     return !loadFails;
 }
 
 bool StarfishMediaAPIs_unload(StarfishMediaAPIs_C *api) {
-    (void) api;
+    CHECK(api->loaded);
+    api->loaded = false;
     Record('U');
     return true;
 }
@@ -85,21 +115,32 @@ bool StarfishMediaAPIs_pushEOS(StarfishMediaAPIs_C *api) {
 }
 
 bool StarfishMediaAPIs_setHdrInfo(StarfishMediaAPIs_C *api, const char *message) {
-    (void) api, (void) message;
+    (void) message;
+    CHECK(api != NULL);
     return true;
 }
 
 void StarfishMediaAPIs_destroy(StarfishMediaAPIs_C *api) {
-    (void) api;
+    CHECK(api != NULL && !api->loaded);
+    apisAlive--;
+    free(api);
 }
 
 StarfishResource *StarfishResourceCreate(const char *appId) {
     (void) appId;
-    return (StarfishResource *) 1;
+    if (resourceCreateFails) {
+        return NULL;
+    }
+    resourcesCreated++;
+    resourcesAlive++;
+    currentResource = calloc(1, sizeof(StarfishResource));
+    return currentResource;
 }
 
 void StarfishResourceDestroy(StarfishResource *res) {
-    (void) res;
+    CHECK(res != NULL && !res->loaded);
+    resourcesAlive--;
+    free(res);
 }
 
 bool StarfishResourcePopulateLoadPayload(StarfishResource *resource, jvalue_ref arg,
@@ -129,7 +170,9 @@ bool StarfishResourceLoadCompleted(StarfishResource *resource, const char *media
 }
 
 bool StarfishResourcePostLoad(StarfishResource *resource, const SS4S_VideoInfo *info) {
-    (void) resource, (void) info;
+    (void) info;
+    CHECK(resource == currentResource);
+    resource->loaded = true;
     return true;
 }
 
@@ -139,7 +182,8 @@ bool StarfishResourceStartPlaying(StarfishResource *resource) {
 }
 
 bool StarfishResourcePostUnload(StarfishResource *resource) {
-    (void) resource;
+    CHECK(resource == currentResource);
+    resource->loaded = false;
     return true;
 }
 
@@ -159,6 +203,8 @@ static SS4S_PlayerContext *CreatePlayer(void) {
     feeds = 0;
     feedFails = false;
     loadFails = false;
+    apiCreateFails = resourceCreateFails = false;
+    apisCreated = resourcesCreated = 0;
     SS4S_PlayerContext *player = StarfishPlayerDriver.Create(NULL);
     assert(player != NULL);
     return player;
@@ -219,6 +265,8 @@ static void CheckClockRestarted(SS4S_VideoInstance *video, SS4S_VideoFeedFlags f
 static void Destroy(SS4S_PlayerContext *player, SS4S_VideoInstance *video) {
     StarfishVideoDriver.Close(video);
     StarfishPlayerDriver.Destroy(player);
+    CHECK(apisAlive == 0);
+    CHECK(resourcesAlive == 0);
 }
 
 static void SizeChangedRestartsClock(void) {
@@ -345,6 +393,76 @@ static void LoadFailsOnHdrOff(void) {
     Destroy(player, video);
 }
 
+/** The player objects there should have been after this many loads */
+static void CheckObjects(int loads) {
+    int expected = NEW_PLAYER_PER_LOAD ? loads : 1;
+    CHECK(apisCreated == expected);
+    CHECK(resourcesCreated == expected);
+    CHECK(apisAlive == 1);
+    CHECK(resourcesAlive == 1);
+}
+
+static void ObjectsPerLoad(void) {
+    SS4S_PlayerContext *player = CreatePlayer();
+    CheckObjects(1);
+    SS4S_VideoInstance *video = OpenVideo(player);
+    CheckObjects(1);
+    CHECK(StarfishVideoDriver.SizeChanged(video, 1440, 1080));
+    CheckObjects(2);
+    CHECK(SetHDR(video, true));
+    CHECK(SetHDR(video, false));
+    CheckObjects(3);
+    StarfishVideoDriver.Close(video);
+    video = OpenVideo(player);
+    CheckObjects(4);
+    // A load that failed used its objects too
+    loadFails = true;
+    CHECK(!StarfishVideoDriver.SizeChanged(video, 1920, 1080));
+    loadFails = false;
+    CHECK(StarfishVideoDriver.SizeChanged(video, 1920, 1080));
+    CheckObjects(6);
+    CHECK(KeyframePlays(video));
+    Destroy(player, video);
+}
+
+static void CreateFails(bool *fails) {
+    SS4S_PlayerContext *player = CreatePlayer();
+    StarfishPlayerDriver.Destroy(player);
+    *fails = true;
+    CHECK(StarfishPlayerDriver.Create(NULL) == NULL);
+    CHECK(apisAlive == 0);
+    CHECK(resourcesAlive == 0);
+}
+
+#ifdef SS4S_SMP_NEW_PLAYER_PER_LOAD
+
+/** A reload that can't create the new objects, then the player is closed, or a later load tries again */
+static void NewObjectsFail(bool *fails, bool closeWithout) {
+    SS4S_PlayerContext *player = CreatePlayer();
+    SS4S_VideoInstance *video = OpenVideo(player);
+    CHECK(FeedPlays(video));
+    *fails = true;
+    CHECK(!StarfishVideoDriver.SizeChanged(video, 1440, 1080));
+    CHECK(strcmp(calls, "LU") == 0);
+    CHECK(apisAlive == 0);
+    CHECK(resourcesAlive == 0);
+    int before = feeds;
+    CHECK(Feed(video, SS4S_VIDEO_FEED_DATA_KEYFRAME) == SS4S_VIDEO_FEED_NOT_READY);
+    CHECK(feeds == before);
+    CHECK(!SetHDR(video, true));
+    CHECK(SetHDR(video, false));
+    if (!closeWithout) {
+        CHECK(!StarfishVideoDriver.SizeChanged(video, 1440, 1080));
+        *fails = false;
+        CHECK(StarfishVideoDriver.SizeChanged(video, 1440, 1080));
+        CHECK(strcmp(calls, "LUL") == 0);
+        CHECK(KeyframePlays(video));
+    }
+    Destroy(player, video);
+}
+
+#endif
+
 int main(void) {
     setenv("APPID", "test", 1);
     HdrOnThenOff();
@@ -355,5 +473,14 @@ int main(void) {
     SizeChangedRestartsClock();
     ReopenRestartsClock();
     SizeChangedWaitsForKeyframe();
+    ObjectsPerLoad();
+    CreateFails(&apiCreateFails);
+    CreateFails(&resourceCreateFails);
+#ifdef SS4S_SMP_NEW_PLAYER_PER_LOAD
+    for (int closeWithout = 0; closeWithout < 2; closeWithout++) {
+        NewObjectsFail(&apiCreateFails, closeWithout);
+        NewObjectsFail(&resourceCreateFails, closeWithout);
+    }
+#endif
     return failures == 0 ? 0 : 1;
 }
