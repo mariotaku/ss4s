@@ -30,7 +30,10 @@ SS4S_Player *SS4S_PlayerOpen() {
 
 void SS4S_PlayerClose(SS4S_Player *player) {
     assert(player != NULL);
-    SS4S_MutexLock(player->mutex);
+    /* Both wait for feeds in progress, and do nothing for a stream that isn't open */
+    SS4S_PlayerVideoClose(player);
+    SS4S_PlayerAudioClose(player);
+    /* Without player->mutex: Destroy may join a decoder thread that is waiting for it to report video stats */
     if (player->context.audio != player->context.video) {
         if (player->context.audio != NULL) {
             const SS4S_PlayerDriver *audioPlayerDriver = SS4S_GetAudioPlayerDriver();
@@ -44,7 +47,6 @@ void SS4S_PlayerClose(SS4S_Player *player) {
         const SS4S_PlayerDriver *videoPlayerDriver = SS4S_GetVideoPlayerDriver();
         videoPlayerDriver->Destroy(player->context.video);
     }
-    SS4S_MutexUnlock(player->mutex);
     SS4S_FeedGuardDeinit(&player->audio_guard);
     SS4S_FeedGuardDeinit(&player->video_guard);
     SS4S_MutexDestroy(player->mutex);

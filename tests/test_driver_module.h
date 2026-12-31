@@ -13,4 +13,8 @@ typedef struct SS4S_TestDriverHooks {
     SS4S_TestDriverHook *audioClose;
     SS4S_TestDriverHook *videoOpen;
     SS4S_TestDriverHook *videoClose;
+    SS4S_TestDriverHook *audioFeed;
+    SS4S_TestDriverHook *videoFeed;
+    /* Runs inside the player driver's Destroy */
+    SS4S_TestDriverHook *destroy;
 } SS4S_TestDriverHooks;

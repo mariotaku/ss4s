@@ -30,6 +30,11 @@ typedef struct SS4S_PlayerInfo {
 
 SS4S_Player *SS4S_PlayerOpen();
 
+/**
+ * Destroy the player. Video and audio that are still open are closed first. No other call may be using the player any
+ * more.
+ * @param player Player instance
+ */
 void SS4S_PlayerClose(SS4S_Player *player);
 
 /**

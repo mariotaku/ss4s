@@ -26,6 +26,7 @@ static SS4S_PlayerContext *CreatePlayerContext(SS4S_Player *player) {
 }
 
 static void DestroyPlayerContext(SS4S_PlayerContext *context) {
+    Run(SS4S_TestDriver.destroy, context);
     free(context);
 }
 
@@ -38,9 +39,9 @@ static SS4S_AudioOpenResult OpenAudio(const SS4S_AudioInfo *info, SS4S_AudioInst
 }
 
 static SS4S_AudioFeedResult FeedAudio(SS4S_AudioInstance *instance, const unsigned char *data, size_t size) {
-    (void) instance;
     (void) data;
     (void) size;
+    Run(SS4S_TestDriver.audioFeed, (const SS4S_PlayerContext *) instance);
     return SS4S_AUDIO_FEED_OK;
 }
 
@@ -59,10 +60,10 @@ static SS4S_VideoOpenResult OpenVideo(const SS4S_VideoInfo *info, const SS4S_Vid
 
 static SS4S_VideoFeedResult FeedVideo(SS4S_VideoInstance *instance, const unsigned char *data, size_t size,
                                       SS4S_VideoFeedFlags flags) {
-    (void) instance;
     (void) data;
     (void) size;
     (void) flags;
+    Run(SS4S_TestDriver.videoFeed, (const SS4S_PlayerContext *) instance);
     return SS4S_VIDEO_FEED_OK;
 }
 
