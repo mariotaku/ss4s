@@ -58,7 +58,7 @@ static void DestroyPlayer(SS4S_PlayerContext *context) {
         StarfishMediaAPIs_destroy(context->api);
     }
     StarfishResourceDestroy(context->res);
-    StarfishVideoInfoForget(&context->videoInfoFilter);
+    StarfishVideoInfoReset(&context->videoInfoFilter);
     free(context->appId);
     pthread_mutex_unlock(&context->lock);
     pthread_mutex_destroy(&context->lock);
@@ -75,7 +75,7 @@ bool StarfishPlayerLoadInner(SS4S_PlayerContext *ctx) {
         return false;
     }
     bool result = false;
-    StarfishVideoInfoForget(&ctx->videoInfoFilter);
+    StarfishVideoInfoReset(&ctx->videoInfoFilter);
     StarfishMediaAPIs_notifyForeground(ctx->api);
     StarfishResourceSetMediaId(ctx->res, StarfishMediaAPIs_getMediaID(ctx->api));
 
@@ -158,6 +158,12 @@ void StarfishPlayerUnlock(SS4S_PlayerContext *ctx) {
 }
 
 
+static void PassOnVideoInfo(SS4S_PlayerContext *ctx, const char *info) {
+    if (!StarfishResourceSetMediaVideoData(ctx->res, info, ctx->hdr)) {
+        StarfishVideoInfoForget(&ctx->videoInfoFilter);
+    }
+}
+
 static void LoadCallback(int type, int64_t numValue, const char *strValue, void *data) {
     SS4S_PlayerContext *ctx = data;
     switch (type) {
@@ -166,6 +172,14 @@ static void LoadCallback(int type, int64_t numValue, const char *strValue, void 
             if (ctx->state == SMP_STATE_PLAYING && SS4S_LibraryVideoStatsEnabled(StarfishLibContext, ctx->player)) {
                 uint64_t ptsNow = StarfishPlayerGetTime() - ctx->openTime;
                 StarfishLibContext->VideoStats.ReportFrame(ctx->player, (ptsNow - numValue) / 1000);
+            }
+            // No more video info may come, so pass on a held back frame rate from here, which runs regularly in playback
+            if (ctx->state == SMP_STATE_PLAYING && ctx->videoInfoFilter.pending != NULL) {
+                char *info = StarfishVideoInfoTakePending(&ctx->videoInfoFilter, StarfishPlayerGetTime());
+                if (info != NULL) {
+                    PassOnVideoInfo(ctx, info);
+                    free(info);
+                }
             }
             StarfishPlayerUnlock(ctx);
             break;
@@ -255,9 +269,8 @@ static void LoadCallback(int type, int64_t numValue, const char *strValue, void 
             }
             // The TV sends this again each time the measured frame rate moves, about 3 to 5 times a second. On webOS 4
             // each one passed on makes it write a setting to its database, while Feed waits for the lock.
-            if (StarfishVideoInfoChanged(&ctx->videoInfoFilter, strValue, StarfishPlayerGetTime()) &&
-                !StarfishResourceSetMediaVideoData(ctx->res, strValue, ctx->hdr)) {
-                StarfishVideoInfoForget(&ctx->videoInfoFilter);
+            if (StarfishVideoInfoChanged(&ctx->videoInfoFilter, strValue, StarfishPlayerGetTime())) {
+                PassOnVideoInfo(ctx, strValue);
             }
             StarfishPlayerUnlock(ctx);
             break;

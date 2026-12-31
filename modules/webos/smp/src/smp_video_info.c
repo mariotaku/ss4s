@@ -19,12 +19,18 @@ static double TakeFrameRate(char *info) {
     return frameRate;
 }
 
+static void DropPending(StarfishVideoInfoFilter *filter) {
+    free(filter->pending);
+    filter->pending = NULL;
+}
+
 bool StarfishVideoInfoChanged(StarfishVideoInfoFilter *filter, const char *info, uint64_t now) {
     if (info == NULL) {
         return false;
     }
     char *rest = strdup(info);
     if (rest == NULL) {
+        DropPending(filter);
         return true;
     }
     double frameRate = TakeFrameRate(rest);
@@ -33,11 +39,19 @@ bool StarfishVideoInfoChanged(StarfishVideoInfoFilter *filter, const char *info,
         difference = -difference;
     }
     bool onlyRate = filter->sent != NULL && strcmp(filter->sent, rest) == 0;
-    if (onlyRate && (difference <= filter->frameRate * 0.05 ||
-                     (filter->rateTime != 0 && now - filter->rateTime < FRAME_RATE_INTERVAL_NS))) {
+    if (onlyRate && difference <= filter->frameRate * 0.05) {
+        // The rate came back, so what was held back is out of date
+        DropPending(filter);
         free(rest);
         return false;
     }
+    if (onlyRate && filter->rateTime != 0 && now - filter->rateTime < FRAME_RATE_INTERVAL_NS) {
+        DropPending(filter);
+        filter->pending = strdup(info);
+        free(rest);
+        return false;
+    }
+    DropPending(filter);
     free(filter->sent);
     filter->sent = rest;
     filter->frameRate = frameRate;
@@ -45,9 +59,27 @@ bool StarfishVideoInfoChanged(StarfishVideoInfoFilter *filter, const char *info,
     return true;
 }
 
+char *StarfishVideoInfoTakePending(StarfishVideoInfoFilter *filter, uint64_t now) {
+    if (filter->pending == NULL || (filter->rateTime != 0 && now - filter->rateTime < FRAME_RATE_INTERVAL_NS)) {
+        return NULL;
+    }
+    char *info = filter->pending;
+    filter->pending = NULL;
+    if (!StarfishVideoInfoChanged(filter, info, now)) {
+        free(info);
+        return NULL;
+    }
+    return info;
+}
+
 void StarfishVideoInfoForget(StarfishVideoInfoFilter *filter) {
     free(filter->sent);
     filter->sent = NULL;
     filter->frameRate = 0;
     filter->rateTime = 0;
+}
+
+void StarfishVideoInfoReset(StarfishVideoInfoFilter *filter) {
+    DropPending(filter);
+    StarfishVideoInfoForget(filter);
 }
