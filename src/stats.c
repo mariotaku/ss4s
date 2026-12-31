@@ -43,6 +43,9 @@ void SS4S_StatsCounterReset(SS4S_StatsCounter *counter) {
 }
 
 uint32_t SS4S_StatsCounterBeginFrame(SS4S_StatsCounter *counter) {
+    if (counter->capacity == 0) {
+        return SS4S_VIDEO_STATS_NO_TOKEN;
+    }
     size_t index = NextIndex(counter);
     counter->index = index;
     counter->items[index].frameTimeUs = GetTimeUs();
@@ -71,6 +74,9 @@ void SS4S_StatsCounterEndFrame(SS4S_StatsCounter *counter, uint32_t beginFrameRe
 }
 
 void SS4S_StatsCounterReportFrame(SS4S_StatsCounter *counter, uint32_t latencyUs) {
+    if (counter->capacity == 0) {
+        return;
+    }
     size_t index = NextIndex(counter);
     counter->index = index;
     counter->items[index].latencyUs = latencyUs;

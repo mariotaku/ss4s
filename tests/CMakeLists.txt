@@ -36,6 +36,22 @@ target_include_directories(${SS4S_TEST_CASE} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}
 
 ss4s_add_test(video_concurrent_lifecycle_dummy SOURCES test_video_concurrent_lifecycle.c ARGS dummy)
 
+# A driver that runs the test's hooks from inside its calls, for tests that need a call to be in progress
+add_library(ss4s-test-driver SHARED test_driver_module.c)
+set_target_properties(ss4s-test-driver PROPERTIES PREFIX "")
+target_link_libraries(ss4s-test-driver PRIVATE ss4s-module-api)
+
+# For a test that opens ss4s-test-driver. It loads the module by path first, so ss4s finds it by name afterwards.
+macro(ss4s_add_driver_test NAME)
+    ss4s_add_test(${NAME} ${ARGN})
+    set_tests_properties(${NAME} PROPERTIES TIMEOUT 15)
+    add_dependencies(${SS4S_TEST_CASE} ss4s-test-driver)
+    target_link_libraries(${SS4S_TEST_CASE} PRIVATE ss4s-module-api ${CMAKE_DL_LIBS})
+    target_compile_definitions(${SS4S_TEST_CASE} PRIVATE TEST_DRIVER_MODULE="$<TARGET_FILE:ss4s-test-driver>")
+endmacro()
+
+ss4s_add_driver_test(video_stats_during_open_close SOURCES test_video_stats_during_open_close.c)
+
 ss4s_add_test(ndl_pts SOURCES test_ndl_pts.c)
 target_include_directories(${SS4S_TEST_CASE} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../modules/webos/ndl/webos5)
 
