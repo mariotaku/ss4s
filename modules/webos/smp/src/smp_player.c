@@ -327,7 +327,7 @@ jvalue_ref MakeLoadPayload(SS4S_PlayerContext *ctx, const SS4S_AudioInfo *audioI
         jkeyval(J_CSTR_TO_JVAL("esInfo"), jobject_create_var(
             jkeyval(J_CSTR_TO_JVAL("pauseAtDecodeTime"), jboolean_create(true)),
             jkeyval(J_CSTR_TO_JVAL("ptsToDecode"), jnumber_create_i64(0)),
-            jkeyval(J_CSTR_TO_JVAL("seperatedPTS"), jboolean_true()),
+            jkeyval(J_CSTR_TO_JVAL("seperatedPTS"), jboolean_create(true)),
             J_END_OBJ_DECL
         )),
         jkeyval(J_CSTR_TO_JVAL("format"), J_CSTR_TO_JVAL("RAW")),
@@ -367,11 +367,11 @@ jvalue_ref MakeLoadPayload(SS4S_PlayerContext *ctx, const SS4S_AudioInfo *audioI
     jobject_set(option, J_CSTR_TO_BUF("appId"), jstring_create(ctx->appId));
     jobject_set(option, J_CSTR_TO_BUF("externalStreamingInfo"), jobject_create_var(
         jkeyval(J_CSTR_TO_JVAL("contents"), contents),
-        jkeyval(J_CSTR_TO_JVAL("streamQualityInfo"), jboolean_true()),
-        jkeyval(J_CSTR_TO_JVAL("audioSync"), jboolean_true()),
-        jkeyval(J_CSTR_TO_JVAL("streamQualityInfoCorruptedFrame"), jboolean_true()),
-        jkeyval(J_CSTR_TO_JVAL("streamQualityInfoNonFlushable"), jboolean_true()),
-        jkeyval(J_CSTR_TO_JVAL("restartStreaming"), jboolean_false()),
+        jkeyval(J_CSTR_TO_JVAL("streamQualityInfo"), jboolean_create(true)),
+        jkeyval(J_CSTR_TO_JVAL("audioSync"), jboolean_create(true)),
+        jkeyval(J_CSTR_TO_JVAL("streamQualityInfoCorruptedFrame"), jboolean_create(true)),
+        jkeyval(J_CSTR_TO_JVAL("streamQualityInfoNonFlushable"), jboolean_create(true)),
+        jkeyval(J_CSTR_TO_JVAL("restartStreaming"), jboolean_create(false)),
         jkeyval(J_CSTR_TO_JVAL("bufferingCtrInfo"), jobject_create_var(
             jkeyval(J_CSTR_TO_JVAL("bufferMaxLevel"), jnumber_create_i32(0)),
             jkeyval(J_CSTR_TO_JVAL("bufferMinLevel"), jnumber_create_i32(0)),
@@ -395,9 +395,9 @@ jvalue_ref MakeLoadPayload(SS4S_PlayerContext *ctx, const SS4S_AudioInfo *audioI
     ));
     jobject_set(option, J_CSTR_TO_BUF("needAudio"), jboolean_create(false));
     // When queryPosition is set to true, STARFISH_EVENT_FRAMEREADY will not be sent
-    jobject_set(option, J_CSTR_TO_BUF("queryPosition"), jboolean_false());
+    jobject_set(option, J_CSTR_TO_BUF("queryPosition"), jboolean_create(false));
     // Recognized on webOS 5+, doesn't seem to have any effect
-    jobject_set(option, J_CSTR_TO_BUF("lowDelayMode"), jboolean_true());
+    jobject_set(option, J_CSTR_TO_BUF("lowDelayMode"), jboolean_create(true));
 
     if (videoInfo) {
         int frameRate = 6000;
@@ -405,7 +405,7 @@ jvalue_ref MakeLoadPayload(SS4S_PlayerContext *ctx, const SS4S_AudioInfo *audioI
             frameRate = videoInfo->frameRateNumerator * 100 / videoInfo->frameRateDenominator;
         }
         jobject_set(option, J_CSTR_TO_BUF("adaptiveStreaming"), jobject_create_var(
-            jkeyval(J_CSTR_TO_JVAL("audioOnly"), jboolean_false()),
+            jkeyval(J_CSTR_TO_JVAL("audioOnly"), jboolean_create(false)),
             jkeyval(J_CSTR_TO_JVAL("maxWidth"), jnumber_create_i32(videoInfo->width)),
             jkeyval(J_CSTR_TO_JVAL("maxHeight"), jnumber_create_i32(videoInfo->height)),
             jkeyval(J_CSTR_TO_JVAL("maxFrameRate"), jnumber_create_f64(frameRate / 100.0)),
