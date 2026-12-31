@@ -112,8 +112,14 @@ bool StarfishPlayerUnloadInner(SS4S_PlayerContext *ctx) {
     return true;
 }
 
+bool StarfishPlayerReloadInner(SS4S_PlayerContext *ctx) {
+    StarfishPlayerUnloadInner(ctx);
+    ctx->needKeyframe = true;
+    return StarfishPlayerLoadInner(ctx);
+}
+
 FeedResult StarfishPlayerFeed(SS4S_PlayerContext *ctx, const unsigned char *data, size_t size, int esData,
-                              bool frameEnd) {
+                              SS4S_VideoFeedFlags flags) {
     StarfishPlayerLock(ctx);
     if (ctx->state == SMP_STATE_UNLOADED && ctx->waitAudioVideoReady) {
         StarfishPlayerUnlock(ctx);
@@ -127,8 +133,13 @@ FeedResult StarfishPlayerFeed(SS4S_PlayerContext *ctx, const unsigned char *data
         StarfishPlayerUnlock(ctx);
         return SMP_FEED_NOT_READY;
     }
+    bool video = esData == 1;
+    if (video && ctx->needKeyframe && !(flags & SS4S_VIDEO_FEED_DATA_KEYFRAME)) {
+        StarfishPlayerUnlock(ctx);
+        return SMP_FEED_NEED_KEYFRAME;
+    }
     // H.264 doesn't get any faster from this with SMP
-    if (frameEnd && ctx->videoInfo.codec == SS4S_VIDEO_H265) {
+    if ((flags & SS4S_VIDEO_FEED_DATA_FRAME_END) && ctx->videoInfo.codec == SS4S_VIDEO_H265) {
         data = SS4S_webOS_EndOfSequenceAppend(&ctx->endOfSequence, ctx->videoInfo.codec, data, &size);
     }
     char payload[256], result[256];
@@ -142,6 +153,9 @@ FeedResult StarfishPlayerFeed(SS4S_PlayerContext *ctx, const unsigned char *data
             return SMP_FEED_BUFFER_FULL;
         }
         return SMP_FEED_ERROR;
+    }
+    if (video) {
+        ctx->needKeyframe = false;
     }
     if (ctx->state == SMP_STATE_LOADED) {
         ctx->state = SMP_STATE_PLAYING;
@@ -256,7 +270,7 @@ static void LoadCallback(int type, int64_t numValue, const char *strValue, void 
                 int numChannels = ctx->audioInfo.numOfChannels;
                 size_t size = numChannels * sizeof(unsigned short);
                 StarfishLibContext->Log(SS4S_LogLevelInfo, "SMP", "Playing empty PCM audio frame (%u bytes)", size);
-                StarfishPlayerFeed(ctx, (unsigned char *) empty_buf, size, 2, false);
+                StarfishPlayerFeed(ctx, (unsigned char *) empty_buf, size, 2, SS4S_VIDEO_FEED_DATA_NONE);
             }
             break;
         }

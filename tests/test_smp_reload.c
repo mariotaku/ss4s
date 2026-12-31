@@ -11,10 +11,12 @@
 
 extern const SS4S_PlayerDriver StarfishPlayerDriver;
 extern const SS4S_VideoDriver StarfishVideoDriver;
+extern const SS4S_AudioDriver StarfishAudioDriver;
 
 /** An L for each load and a U for each unload, in order */
 static char calls[32];
 static int feeds, failures;
+static bool feedFails;
 static unsigned long long lastPts;
 
 #define TEN_SECONDS 10000000000ULL
@@ -44,7 +46,7 @@ bool StarfishMediaAPIs_feed(StarfishMediaAPIs_C *api, const char *payload, char 
     const char *pts = strstr(payload, "\"pts\":");
     assert(pts != NULL);
     lastPts = strtoull(pts + strlen("\"pts\":"), NULL, 10);
-    snprintf(result, resultLen, "Ok");
+    snprintf(result, resultLen, "%s", feedFails ? "Failed" : "Ok");
     return true;
 }
 
@@ -148,10 +150,12 @@ static const SS4S_LibraryContext library = {.Log = Log};
 const SS4S_LibraryContext *StarfishLibContext = &library;
 
 static const SS4S_VideoInfo videoInfo = {.codec = SS4S_VIDEO_H265, .width = 1920, .height = 1080};
+static const SS4S_AudioInfo audioInfo = {.codec = SS4S_AUDIO_PCM_S16LE, .numOfChannels = 2, .sampleRate = 48000};
 
 static SS4S_PlayerContext *CreatePlayer(void) {
     memset(calls, 0, sizeof(calls));
     feeds = 0;
+    feedFails = false;
     SS4S_PlayerContext *player = StarfishPlayerDriver.Create(NULL);
     assert(player != NULL);
     return player;
@@ -163,15 +167,33 @@ static SS4S_VideoInstance *OpenVideo(SS4S_PlayerContext *player) {
     return video;
 }
 
-static SS4S_VideoFeedResult Feed(SS4S_VideoInstance *video) {
+static SS4S_VideoFeedResult Feed(SS4S_VideoInstance *video, SS4S_VideoFeedFlags flags) {
     const unsigned char data[4] = {0};
-    return StarfishVideoDriver.Feed(video, data, sizeof(data), SS4S_VIDEO_FEED_DATA_FRAME_START);
+    return StarfishVideoDriver.Feed(video, data, sizeof(data), SS4S_VIDEO_FEED_DATA_FRAME_START | flags);
 }
 
 /** A feed that reaches the media API and succeeds */
-static bool FeedPlays(SS4S_VideoInstance *video) {
+static bool Plays(SS4S_VideoInstance *video, SS4S_VideoFeedFlags flags) {
     int before = feeds;
-    return Feed(video) == SS4S_VIDEO_FEED_OK && feeds == before + 1;
+    return Feed(video, flags) == SS4S_VIDEO_FEED_OK && feeds == before + 1;
+}
+
+/** The same for a frame that isn't a keyframe */
+static bool FeedPlays(SS4S_VideoInstance *video) {
+    return Plays(video, SS4S_VIDEO_FEED_DATA_NONE);
+}
+
+static bool KeyframePlays(SS4S_VideoInstance *video) {
+    return Plays(video, SS4S_VIDEO_FEED_DATA_KEYFRAME);
+}
+
+/** After a reload during playback, other frames are held back until a keyframe comes */
+static void CheckWaitsForKeyframe(SS4S_VideoInstance *video) {
+    int before = feeds;
+    for (int i = 0; i < 2; i++) {
+        CHECK(Feed(video, SS4S_VIDEO_FEED_DATA_NONE) == SS4S_VIDEO_FEED_REQUEST_KEYFRAME);
+    }
+    CHECK(feeds == before);
 }
 
 /** Pretend the player was opened 10 s ago, and check that the fed pts shows it */
@@ -182,8 +204,8 @@ static void Age(SS4S_PlayerContext *player, SS4S_VideoInstance *video) {
 }
 
 /** The pts has to count from the last load, not from when the player was opened */
-static void CheckClockRestarted(SS4S_VideoInstance *video) {
-    CHECK(FeedPlays(video));
+static void CheckClockRestarted(SS4S_VideoInstance *video, SS4S_VideoFeedFlags flags) {
+    CHECK(Plays(video, flags));
     CHECK(lastPts < TEN_SECONDS);
 }
 
@@ -198,7 +220,7 @@ static void SizeChangedRestartsClock(void) {
     Age(player, video);
     CHECK(StarfishVideoDriver.SizeChanged(video, 1440, 1080));
     CHECK(strcmp(calls, "LUL") == 0);
-    CheckClockRestarted(video);
+    CheckClockRestarted(video, SS4S_VIDEO_FEED_DATA_KEYFRAME);
     Destroy(player, video);
 }
 
@@ -209,7 +231,39 @@ static void ReopenRestartsClock(void) {
     StarfishVideoDriver.Close(video);
     video = OpenVideo(player);
     CHECK(strcmp(calls, "LUL") == 0);
-    CheckClockRestarted(video);
+    CheckClockRestarted(video, SS4S_VIDEO_FEED_DATA_NONE);
+    Destroy(player, video);
+}
+
+static void SizeChangedWaitsForKeyframe(void) {
+    SS4S_PlayerContext *player = CreatePlayer();
+    SS4S_VideoInstance *video = OpenVideo(player);
+    SS4S_AudioInstance *audio = NULL;
+    CHECK(StarfishAudioDriver.Open(&audioInfo, &audio, player) == SS4S_AUDIO_OPEN_OK);
+    CHECK(FeedPlays(video));
+    CHECK(StarfishVideoDriver.SizeChanged(video, 1440, 1080));
+    CheckWaitsForKeyframe(video);
+
+    const unsigned char samples[4] = {0};
+    int before = feeds;
+    CHECK(StarfishAudioDriver.Feed(audio, samples, sizeof(samples)) == SS4S_AUDIO_FEED_OK);
+    CHECK(feeds == before + 1);
+
+    // A keyframe that didn't get in doesn't count
+    feedFails = true;
+    CHECK(Feed(video, SS4S_VIDEO_FEED_DATA_KEYFRAME) == SS4S_VIDEO_FEED_ERROR);
+    feedFails = false;
+    CheckWaitsForKeyframe(video);
+    CHECK(KeyframePlays(video));
+    CHECK(FeedPlays(video));
+
+    // A new stream doesn't wait, also if the old one still did
+    CHECK(StarfishVideoDriver.SizeChanged(video, 1920, 1080));
+    CheckWaitsForKeyframe(video);
+    StarfishVideoDriver.Close(video);
+    video = OpenVideo(player);
+    CHECK(FeedPlays(video));
+    StarfishAudioDriver.Close(audio);
     Destroy(player, video);
 }
 
@@ -217,5 +271,6 @@ int main(void) {
     setenv("APPID", "test", 1);
     SizeChangedRestartsClock();
     ReopenRestartsClock();
+    SizeChangedWaitsForKeyframe();
     return failures == 0 ? 0 : 1;
 }

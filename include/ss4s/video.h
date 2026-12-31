@@ -34,6 +34,8 @@ typedef enum SS4S_VideoFeedFlags {
     SS4S_VIDEO_FEED_DATA_NONE = 0,
     SS4S_VIDEO_FEED_DATA_FRAME_START = 1 << 0,
     SS4S_VIDEO_FEED_DATA_FRAME_END = 1 << 1,
+    /** Set it on keyframes: after a size change or HDR off, a module may drop frames until it gets one, returning
+     * SS4S_VIDEO_FEED_REQUEST_KEYFRAME */
     SS4S_VIDEO_FEED_DATA_KEYFRAME = 1 << 2,
 } SS4S_VideoFeedFlags;
 
