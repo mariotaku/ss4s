@@ -106,6 +106,10 @@ static bool SetHDRInfo(SS4S_VideoInstance *instance, const SS4S_VideoHDRInfo *in
     bool hdr = info != NULL;
     StarfishPlayerLock(ctx);
     bool shouldReload = ctx->hdr && !hdr;
+    if (ctx->hdr != hdr) {
+        // The HDR type is added to the video info, so the next one has to be passed on even if it didn't change
+        StarfishVideoInfoForget(&ctx->videoInfoFilter);
+    }
     ctx->hdr = hdr;
     if (shouldReload) {
         ctx->shouldStop = true;

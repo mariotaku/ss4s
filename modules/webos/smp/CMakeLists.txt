@@ -28,6 +28,7 @@ ss4s_add_module(smp-webos FOR_VIDEO IN_GROUP smp DISPLAY_NAME "webOS SMP" WEIGHT
         src/smp_module.c
         src/smp_player.c
         src/smp_video.c
+        src/smp_video_info.c
         src/smp_audio.c
         src/pbnjson_compat.c
         src/smp_resource_webos5.c
@@ -46,6 +47,7 @@ ss4s_add_module(smp-webos4 FOR_VIDEO IN_GROUP smp DISPLAY_NAME "webOS SMP" WEIGH
         src/smp_module.c
         src/smp_player.c
         src/smp_video.c
+        src/smp_video_info.c
         src/smp_audio.c
         src/pbnjson_compat.c
         src/smp_resource_acb.c
@@ -66,6 +68,7 @@ ss4s_add_module(smp-webos3 FOR_VIDEO IN_GROUP smp DISPLAY_NAME "webOS SMP" WEIGH
         src/smp_module.c
         src/smp_player.c
         src/smp_video.c
+        src/smp_video_info.c
         src/smp_audio.c
         src/pbnjson_compat.c
         src/smp_resource_acb.c

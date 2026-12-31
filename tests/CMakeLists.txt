@@ -58,6 +58,11 @@ ss4s_add_driver_test(feed_during_audio_open_close_independent
 ss4s_add_test(ndl_pts SOURCES test_ndl_pts.c)
 target_include_directories(${SS4S_TEST_CASE} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../modules/webos/ndl/webos5)
 
+set(SMP_SRC_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../modules/webos/smp/src)
+ss4s_add_test(smp_video_info SOURCES test_smp_video_info.c ${SMP_SRC_DIR}/smp_video_info.c)
+target_include_directories(${SS4S_TEST_CASE} PRIVATE ${SMP_SRC_DIR})
+target_compile_definitions(${SS4S_TEST_CASE} PRIVATE _GNU_SOURCE)
+
 ss4s_add_test(pcm_playback_sdl SOURCES test_pcm_playback.c ARGS sdl)
 ss4s_add_test(pcm_playback_alsa SOURCES test_pcm_playback.c ARGS alsa)
 ss4s_add_test(pcm_playback_pulse SOURCES test_pcm_playback.c ARGS pulse)

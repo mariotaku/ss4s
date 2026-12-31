@@ -58,6 +58,7 @@ static void DestroyPlayer(SS4S_PlayerContext *context) {
         StarfishMediaAPIs_destroy(context->api);
     }
     StarfishResourceDestroy(context->res);
+    StarfishVideoInfoForget(&context->videoInfoFilter);
     free(context->appId);
     pthread_mutex_unlock(&context->lock);
     pthread_mutex_destroy(&context->lock);
@@ -74,6 +75,7 @@ bool StarfishPlayerLoadInner(SS4S_PlayerContext *ctx) {
         return false;
     }
     bool result = false;
+    StarfishVideoInfoForget(&ctx->videoInfoFilter);
     StarfishMediaAPIs_notifyForeground(ctx->api);
     StarfishResourceSetMediaId(ctx->res, StarfishMediaAPIs_getMediaID(ctx->api));
 
@@ -242,10 +244,21 @@ static void LoadCallback(int type, int64_t numValue, const char *strValue, void 
             break;
         }
         case STARFISH_EVENT_STR_STATE_UPDATE_PLAYING:
+            // Video info from before this point may have come too early for the TV, so let the next one through.
+            // Don't lock here, this may be called from StarfishMediaAPIs_play, which runs with the lock held.
+            atomic_store(&ctx->videoInfoResend, true);
             break;
         case STARFISH_EVENT_STR_VIDEO_INFO: {
             StarfishPlayerLock(ctx);
-            StarfishResourceSetMediaVideoData(ctx->res, strValue, ctx->hdr);
+            if (atomic_exchange(&ctx->videoInfoResend, false)) {
+                StarfishVideoInfoForget(&ctx->videoInfoFilter);
+            }
+            // The TV sends this again each time the measured frame rate moves, about 3 to 5 times a second. On webOS 4
+            // each one passed on makes it write a setting to its database, while Feed waits for the lock.
+            if (StarfishVideoInfoChanged(&ctx->videoInfoFilter, strValue, StarfishPlayerGetTime()) &&
+                !StarfishResourceSetMediaVideoData(ctx->res, strValue, ctx->hdr)) {
+                StarfishVideoInfoForget(&ctx->videoInfoFilter);
+            }
             StarfishPlayerUnlock(ctx);
             break;
         }
