@@ -72,6 +72,20 @@ ss4s_add_test(smp_video_info SOURCES test_smp_video_info.c ${SMP_SRC_DIR}/smp_vi
 target_include_directories(${SS4S_TEST_CASE} PRIVATE ${SMP_SRC_DIR})
 target_compile_definitions(${SS4S_TEST_CASE} PRIVATE _GNU_SOURCE)
 
+# Builds the SMP module sources against stand-ins for Starfish, and a stub of pbnjson, which the host doesn't have
+if (TARGET ss4s-webos-utils)
+    # smp_reload_new_player is built as for the modules that use new player objects for each load
+    foreach (SMP_TEST smp_reload smp_reload_new_player)
+        ss4s_add_test(${SMP_TEST} SOURCES test_smp_reload.c ${SMP_SRC_DIR}/smp_player.c ${SMP_SRC_DIR}/smp_video.c
+                ${SMP_SRC_DIR}/smp_audio.c ${SMP_SRC_DIR}/smp_video_info.c)
+        set_tests_properties(${SMP_TEST} PROPERTIES TIMEOUT 15)
+        target_include_directories(${SS4S_TEST_CASE} PRIVATE stubs ${SMP_SRC_DIR} ${SMP_SRC_DIR}/../wrapper)
+        target_link_libraries(${SS4S_TEST_CASE} PRIVATE ss4s-module-api ss4s-webos-utils)
+        target_compile_definitions(${SS4S_TEST_CASE} PRIVATE _GNU_SOURCE)
+    endforeach ()
+    target_compile_definitions(ss4s_test_smp_reload_new_player PRIVATE SS4S_SMP_NEW_PLAYER_PER_LOAD)
+endif ()
+
 ss4s_add_test(pcm_playback_sdl SOURCES test_pcm_playback.c ARGS sdl)
 ss4s_add_test(pcm_playback_alsa SOURCES test_pcm_playback.c ARGS alsa)
 ss4s_add_test(pcm_playback_pulse SOURCES test_pcm_playback.c ARGS pulse)

@@ -20,6 +20,30 @@ static jvalue_ref AudioCreateAacInfo(const SS4S_AudioInfo *audioInfo);
 
 static jvalue_ref AudioCreateAc3PlusInfo(const SS4S_AudioInfo *audioInfo);
 
+/** Create the LG player objects, replacing any old ones. Both are set afterwards, or neither is. */
+static bool CreatePlayerObjects(SS4S_PlayerContext *ctx) {
+    if (ctx->api != NULL) {
+        StarfishMediaAPIs_destroy(ctx->api);
+    }
+    ctx->api = StarfishMediaAPIs_create(NULL);
+    if (ctx->res != NULL) {
+        StarfishResourceDestroy(ctx->res);
+        ctx->res = NULL;
+    }
+    if (ctx->api == NULL) {
+        StarfishLibContext->Log(SS4S_LogLevelError, "SMP", "Failed to instantiate media APIs");
+        return false;
+    }
+    ctx->res = StarfishResourceCreate(ctx->appId);
+    if (ctx->res == NULL) {
+        StarfishLibContext->Log(SS4S_LogLevelError, "SMP", "Failed to allocate resource");
+        StarfishMediaAPIs_destroy(ctx->api);
+        ctx->api = NULL;
+        return false;
+    }
+    return true;
+}
+
 static SS4S_PlayerContext *CreatePlayer(SS4S_Player *player) {
     const char *appId = getenv("APPID");
     if (appId == NULL) {
@@ -30,24 +54,12 @@ static SS4S_PlayerContext *CreatePlayer(SS4S_Player *player) {
     pthread_mutex_init(&context->lock, NULL);
     context->player = player;
 
-    context->api = StarfishMediaAPIs_create(NULL);
-    if (context->api == NULL) {
-        StarfishLibContext->Log(SS4S_LogLevelError, "SMP", "Failed to instantiate media APIs");
+    if (!CreatePlayerObjects(context)) {
         free(context->appId);
         pthread_mutex_destroy(&context->lock);
         free(context);
         return NULL;
     }
-    context->res = StarfishResourceCreate(context->appId);
-    if (context->res == NULL) {
-        StarfishLibContext->Log(SS4S_LogLevelError, "SMP", "Failed to allocate resource");
-        free(context->appId);
-        StarfishMediaAPIs_destroy(context->api);
-        pthread_mutex_destroy(&context->lock);
-        free(context);
-        return NULL;
-    }
-    context->openTime = StarfishPlayerGetTime();
     context->state = SMP_STATE_UNLOADED;
     return context;
 }
@@ -57,7 +69,9 @@ static void DestroyPlayer(SS4S_PlayerContext *context) {
     if (context->api != NULL) {
         StarfishMediaAPIs_destroy(context->api);
     }
-    StarfishResourceDestroy(context->res);
+    if (context->res != NULL) {
+        StarfishResourceDestroy(context->res);
+    }
     StarfishVideoInfoReset(&context->videoInfoFilter);
     free(context->appId);
     SS4S_webOS_EndOfSequenceFree(&context->endOfSequence);
@@ -76,6 +90,12 @@ bool StarfishPlayerLoadInner(SS4S_PlayerContext *ctx) {
         return false;
     }
     bool result = false;
+#ifdef SS4S_SMP_NEW_PLAYER_PER_LOAD
+    // On webOS 3 and 4, objects that loaded before send no video info for the next media, so it stays muted on webOS 3
+    if (ctx->loadCalled && !CreatePlayerObjects(ctx)) {
+        return false;
+    }
+#endif
     StarfishVideoInfoReset(&ctx->videoInfoFilter);
     StarfishMediaAPIs_notifyForeground(ctx->api);
     StarfishResourceSetMediaId(ctx->res, StarfishMediaAPIs_getMediaID(ctx->api));
@@ -85,6 +105,9 @@ bool StarfishPlayerLoadInner(SS4S_PlayerContext *ctx) {
                                          ctx->hasVideo ? &ctx->videoInfo : NULL);
     const char *payload_str = jvalue_stringify(payload);
     StarfishLibContext->Log(SS4S_LogLevelInfo, "SMP", "Load(payload=%s)", payload_str);
+    // The media's time starts at 0 on every load, so the pts of the fed data has to as well
+    ctx->openTime = StarfishPlayerGetTime();
+    ctx->loadCalled = true;
     if (StarfishMediaAPIs_load(ctx->api, payload_str, LoadCallback, ctx)) {
         result = true;
         StarfishLibContext->Log(SS4S_LogLevelInfo, "SMP", "Media loaded");
@@ -111,23 +134,30 @@ bool StarfishPlayerUnloadInner(SS4S_PlayerContext *ctx) {
     return true;
 }
 
+bool StarfishPlayerReloadInner(SS4S_PlayerContext *ctx) {
+    StarfishPlayerUnloadInner(ctx);
+    ctx->needKeyframe = true;
+    return StarfishPlayerLoadInner(ctx);
+}
+
 FeedResult StarfishPlayerFeed(SS4S_PlayerContext *ctx, const unsigned char *data, size_t size, int esData,
-                              bool frameEnd) {
+                              SS4S_VideoFeedFlags flags) {
     StarfishPlayerLock(ctx);
     if (ctx->state == SMP_STATE_UNLOADED && ctx->waitAudioVideoReady) {
         StarfishPlayerUnlock(ctx);
         return SMP_FEED_OK;
     }
-    if (ctx->shouldStop) {
-        StarfishPlayerUnlock(ctx);
-        return SMP_FEED_ERROR;
-    }
     if (ctx->state == SMP_STATE_UNLOADED) {
         StarfishPlayerUnlock(ctx);
         return SMP_FEED_NOT_READY;
     }
+    bool video = esData == 1;
+    if (video && ctx->needKeyframe && !(flags & SS4S_VIDEO_FEED_DATA_KEYFRAME)) {
+        StarfishPlayerUnlock(ctx);
+        return SMP_FEED_NEED_KEYFRAME;
+    }
     // H.264 doesn't get any faster from this with SMP
-    if (frameEnd && ctx->videoInfo.codec == SS4S_VIDEO_H265) {
+    if ((flags & SS4S_VIDEO_FEED_DATA_FRAME_END) && ctx->videoInfo.codec == SS4S_VIDEO_H265) {
         data = SS4S_webOS_EndOfSequenceAppend(&ctx->endOfSequence, ctx->videoInfo.codec, data, &size);
     }
     char payload[256], result[256];
@@ -141,6 +171,9 @@ FeedResult StarfishPlayerFeed(SS4S_PlayerContext *ctx, const unsigned char *data
             return SMP_FEED_BUFFER_FULL;
         }
         return SMP_FEED_ERROR;
+    }
+    if (video) {
+        ctx->needKeyframe = false;
     }
     if (ctx->state == SMP_STATE_LOADED) {
         ctx->state = SMP_STATE_PLAYING;
@@ -255,7 +288,7 @@ static void LoadCallback(int type, int64_t numValue, const char *strValue, void 
                 int numChannels = ctx->audioInfo.numOfChannels;
                 size_t size = numChannels * sizeof(unsigned short);
                 StarfishLibContext->Log(SS4S_LogLevelInfo, "SMP", "Playing empty PCM audio frame (%u bytes)", size);
-                StarfishPlayerFeed(ctx, (unsigned char *) empty_buf, size, 2, false);
+                StarfishPlayerFeed(ctx, (unsigned char *) empty_buf, size, 2, SS4S_VIDEO_FEED_DATA_NONE);
             }
             break;
         }
@@ -327,7 +360,7 @@ jvalue_ref MakeLoadPayload(SS4S_PlayerContext *ctx, const SS4S_AudioInfo *audioI
         jkeyval(J_CSTR_TO_JVAL("esInfo"), jobject_create_var(
             jkeyval(J_CSTR_TO_JVAL("pauseAtDecodeTime"), jboolean_create(true)),
             jkeyval(J_CSTR_TO_JVAL("ptsToDecode"), jnumber_create_i64(0)),
-            jkeyval(J_CSTR_TO_JVAL("seperatedPTS"), jboolean_true()),
+            jkeyval(J_CSTR_TO_JVAL("seperatedPTS"), jboolean_create(true)),
             J_END_OBJ_DECL
         )),
         jkeyval(J_CSTR_TO_JVAL("format"), J_CSTR_TO_JVAL("RAW")),
@@ -367,11 +400,11 @@ jvalue_ref MakeLoadPayload(SS4S_PlayerContext *ctx, const SS4S_AudioInfo *audioI
     jobject_set(option, J_CSTR_TO_BUF("appId"), jstring_create(ctx->appId));
     jobject_set(option, J_CSTR_TO_BUF("externalStreamingInfo"), jobject_create_var(
         jkeyval(J_CSTR_TO_JVAL("contents"), contents),
-        jkeyval(J_CSTR_TO_JVAL("streamQualityInfo"), jboolean_true()),
-        jkeyval(J_CSTR_TO_JVAL("audioSync"), jboolean_true()),
-        jkeyval(J_CSTR_TO_JVAL("streamQualityInfoCorruptedFrame"), jboolean_true()),
-        jkeyval(J_CSTR_TO_JVAL("streamQualityInfoNonFlushable"), jboolean_true()),
-        jkeyval(J_CSTR_TO_JVAL("restartStreaming"), jboolean_false()),
+        jkeyval(J_CSTR_TO_JVAL("streamQualityInfo"), jboolean_create(true)),
+        jkeyval(J_CSTR_TO_JVAL("audioSync"), jboolean_create(true)),
+        jkeyval(J_CSTR_TO_JVAL("streamQualityInfoCorruptedFrame"), jboolean_create(true)),
+        jkeyval(J_CSTR_TO_JVAL("streamQualityInfoNonFlushable"), jboolean_create(true)),
+        jkeyval(J_CSTR_TO_JVAL("restartStreaming"), jboolean_create(false)),
         jkeyval(J_CSTR_TO_JVAL("bufferingCtrInfo"), jobject_create_var(
             jkeyval(J_CSTR_TO_JVAL("bufferMaxLevel"), jnumber_create_i32(0)),
             jkeyval(J_CSTR_TO_JVAL("bufferMinLevel"), jnumber_create_i32(0)),
@@ -395,9 +428,9 @@ jvalue_ref MakeLoadPayload(SS4S_PlayerContext *ctx, const SS4S_AudioInfo *audioI
     ));
     jobject_set(option, J_CSTR_TO_BUF("needAudio"), jboolean_create(false));
     // When queryPosition is set to true, STARFISH_EVENT_FRAMEREADY will not be sent
-    jobject_set(option, J_CSTR_TO_BUF("queryPosition"), jboolean_false());
+    jobject_set(option, J_CSTR_TO_BUF("queryPosition"), jboolean_create(false));
     // Recognized on webOS 5+, doesn't seem to have any effect
-    jobject_set(option, J_CSTR_TO_BUF("lowDelayMode"), jboolean_true());
+    jobject_set(option, J_CSTR_TO_BUF("lowDelayMode"), jboolean_create(true));
 
     if (videoInfo) {
         int frameRate = 6000;
@@ -405,7 +438,7 @@ jvalue_ref MakeLoadPayload(SS4S_PlayerContext *ctx, const SS4S_AudioInfo *audioI
             frameRate = videoInfo->frameRateNumerator * 100 / videoInfo->frameRateDenominator;
         }
         jobject_set(option, J_CSTR_TO_BUF("adaptiveStreaming"), jobject_create_var(
-            jkeyval(J_CSTR_TO_JVAL("audioOnly"), jboolean_false()),
+            jkeyval(J_CSTR_TO_JVAL("audioOnly"), jboolean_create(false)),
             jkeyval(J_CSTR_TO_JVAL("maxWidth"), jnumber_create_i32(videoInfo->width)),
             jkeyval(J_CSTR_TO_JVAL("maxHeight"), jnumber_create_i32(videoInfo->height)),
             jkeyval(J_CSTR_TO_JVAL("maxFrameRate"), jnumber_create_f64(frameRate / 100.0)),

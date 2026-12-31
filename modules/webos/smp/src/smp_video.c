@@ -41,6 +41,8 @@ static SS4S_VideoOpenResult VideoOpen(const SS4S_VideoInfo *info, const SS4S_Vid
     StarfishPlayerLock(context);
     context->videoInfo = *info;
     context->hasVideo = true;
+    // A new stream starts with whatever it has, also for apps that never set the keyframe flag
+    context->needKeyframe = false;
     *instance = (void *) context;
     if (!context->hasAudio && context->waitAudioVideoReady) {
         StarfishLibContext->Log(SS4S_LogLevelInfo, "SMP", "VideoOpen: defer loading until audio is ready");
@@ -70,13 +72,13 @@ static void VideoClose(SS4S_VideoInstance *instance) {
 
 static SS4S_VideoFeedResult VideoFeed(SS4S_VideoInstance *instance, const unsigned char *data, size_t size,
                                       SS4S_VideoFeedFlags flags) {
-    switch (StarfishPlayerFeed((SS4S_PlayerContext *) instance, data, size, 1,
-                               (flags & SS4S_VIDEO_FEED_DATA_FRAME_END) != 0)) {
+    switch (StarfishPlayerFeed((SS4S_PlayerContext *) instance, data, size, 1, flags)) {
         case SMP_FEED_OK:
             return SS4S_VIDEO_FEED_OK;
         case SMP_FEED_NOT_READY:
             return SS4S_VIDEO_FEED_NOT_READY;
         case SMP_FEED_BUFFER_FULL:
+        case SMP_FEED_NEED_KEYFRAME:
             return SS4S_VIDEO_FEED_REQUEST_KEYFRAME;
         default:
             return SS4S_VIDEO_FEED_ERROR;
@@ -91,8 +93,7 @@ static bool SizeChanged(SS4S_VideoInstance *instance, int width, int height) {
         StarfishPlayerUnlock(ctx);
         return true;
     }
-    StarfishPlayerUnloadInner(ctx);
-    if (!StarfishPlayerLoadInner(ctx)) {
+    if (!StarfishPlayerReloadInner(ctx)) {
         StarfishPlayerUnlock(ctx);
         return false;
     }
@@ -111,14 +112,14 @@ static bool SetHDRInfo(SS4S_VideoInstance *instance, const SS4S_VideoHDRInfo *in
         StarfishVideoInfoForget(&ctx->videoInfoFilter);
     }
     ctx->hdr = hdr;
-    if (shouldReload) {
-        ctx->shouldStop = true;
-        StarfishPlayerUnlock(ctx);
-        return true;
-    }
     if (!hdr) {
+        bool result = true;
+        // The TV has no call to leave HDR mode for a loaded media, so load it again
+        if (shouldReload && ctx->state != SMP_STATE_UNLOADED) {
+            result = StarfishPlayerReloadInner(ctx);
+        }
         StarfishPlayerUnlock(ctx);
-        return true;
+        return result;
     }
     assert(info != NULL);
     jvalue_ref info_json = jobject_create_var(
@@ -151,7 +152,7 @@ static bool SetHDRInfo(SS4S_VideoInstance *instance, const SS4S_VideoHDRInfo *in
     );
     const char *payload = jvalue_stringify(info_json);
     StarfishLibContext->Log(SS4S_LogLevelInfo, "SMP", "SetHDRInfo(payload=%s)", payload);
-    bool result = StarfishMediaAPIs_setHdrInfo(ctx->api, payload);
+    bool result = ctx->api != NULL && StarfishMediaAPIs_setHdrInfo(ctx->api, payload);
     j_release(&info_json);
     StarfishPlayerUnlock(ctx);
     return result;
