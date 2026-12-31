@@ -25,6 +25,7 @@ static int LoadMedia(SS4S_PlayerContext *context);
 const SS4S_PlayerDriver SS4S_Dummy_PlayerDriver = {
         .Create = CreatePlayerContext,
         .Destroy = DestroyPlayerContext,
+        .SharedPipeline = true,
 };
 
 int SS4S_Dummy_ReloadMedia(SS4S_PlayerContext *context) {

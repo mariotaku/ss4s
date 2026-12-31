@@ -29,6 +29,25 @@ static void DestroyPlayerContext(SS4S_PlayerContext *context) {
     free(context);
 }
 
+static SS4S_AudioOpenResult OpenAudio(const SS4S_AudioInfo *info, SS4S_AudioInstance **instance,
+                                      SS4S_PlayerContext *context) {
+    (void) info;
+    Run(SS4S_TestDriver.audioOpen, context);
+    *instance = (SS4S_AudioInstance *) context;
+    return SS4S_AUDIO_OPEN_OK;
+}
+
+static SS4S_AudioFeedResult FeedAudio(SS4S_AudioInstance *instance, const unsigned char *data, size_t size) {
+    (void) instance;
+    (void) data;
+    (void) size;
+    return SS4S_AUDIO_FEED_OK;
+}
+
+static void CloseAudio(SS4S_AudioInstance *instance) {
+    Run(SS4S_TestDriver.audioClose, (const SS4S_PlayerContext *) instance);
+}
+
 static SS4S_VideoOpenResult OpenVideo(const SS4S_VideoInfo *info, const SS4S_VideoExtraInfo *extraInfo,
                                       SS4S_VideoInstance **instance, SS4S_PlayerContext *context) {
     (void) info;
@@ -51,9 +70,15 @@ static void CloseVideo(SS4S_VideoInstance *instance) {
     Run(SS4S_TestDriver.videoClose, (const SS4S_PlayerContext *) instance);
 }
 
-static const SS4S_PlayerDriver PlayerDriver = {
+static SS4S_PlayerDriver PlayerDriver = {
         .Create = CreatePlayerContext,
         .Destroy = DestroyPlayerContext,
+};
+
+static const SS4S_AudioDriver AudioDriver = {
+        .Open = OpenAudio,
+        .Feed = FeedAudio,
+        .Close = CloseAudio,
 };
 
 static const SS4S_VideoDriver VideoDriver = {
@@ -65,7 +90,9 @@ static const SS4S_VideoDriver VideoDriver = {
 SS4S_EXPORTED bool SS4S_ModuleOpen_TEST_DRIVER(SS4S_Module *module, const SS4S_LibraryContext *context) {
     Lib = context;
     module->Name = "test-driver";
+    PlayerDriver.SharedPipeline = SS4S_TestDriver.sharedPipeline;
     module->PlayerDriver = &PlayerDriver;
+    module->AudioDriver = &AudioDriver;
     module->VideoDriver = &VideoDriver;
     return true;
 }

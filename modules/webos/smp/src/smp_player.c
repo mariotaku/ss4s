@@ -447,4 +447,5 @@ const SS4S_PlayerDriver StarfishPlayerDriver = {
     .Create = CreatePlayer,
     .Destroy = DestroyPlayer,
     .SetWaitAudioVideoReady = SetWaitAudioVideoReady,
+    .SharedPipeline = true,
 };

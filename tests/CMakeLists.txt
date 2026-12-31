@@ -51,6 +51,9 @@ macro(ss4s_add_driver_test NAME)
 endmacro()
 
 ss4s_add_driver_test(video_stats_during_open_close SOURCES test_video_stats_during_open_close.c)
+ss4s_add_driver_test(feed_during_audio_open_close_shared SOURCES test_feed_during_audio_open_close.c ARGS shared)
+ss4s_add_driver_test(feed_during_audio_open_close_independent
+        SOURCES test_feed_during_audio_open_close.c ARGS independent)
 
 ss4s_add_test(ndl_pts SOURCES test_ndl_pts.c)
 target_include_directories(${SS4S_TEST_CASE} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../modules/webos/ndl/webos5)
