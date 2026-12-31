@@ -4,6 +4,7 @@
 #include <NDL_directmedia.h>
 
 #include "ss4s/modapi.h"
+#include "end_of_sequence.h"
 
 extern bool SS4S_NDL_webOS4_Initialized;
 extern SS4S_LoggingFunction *SS4S_NDL_webOS4_Log;
@@ -16,6 +17,7 @@ struct SS4S_PlayerContext {
     NDL_DIRECTAUDIO_DATA_INFO_T audioInfo;
     NDL_DIRECTVIDEO_DATA_INFO_T videoInfo;
     int aspectRatio;
+    SS4S_webOS_EndOfSequence endOfSequence;
 };
 
 extern const SS4S_PlayerDriver SS4S_NDL_webOS4_PlayerDriver;

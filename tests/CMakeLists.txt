@@ -34,6 +34,12 @@ ss4s_add_test(video_stats_enabled SOURCES test_video_stats_enabled.c)
 set_tests_properties(video_stats_enabled PROPERTIES TIMEOUT 15)
 target_include_directories(${SS4S_TEST_CASE} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../modules/interface/include)
 
+if (TARGET ss4s-webos-utils)
+    ss4s_add_test(webos_end_of_sequence SOURCES test_webos_end_of_sequence.c)
+    target_link_libraries(${SS4S_TEST_CASE} PRIVATE ss4s-webos-utils)
+    target_compile_definitions(${SS4S_TEST_CASE} PRIVATE _GNU_SOURCE)
+endif ()
+
 ss4s_add_test(video_concurrent_lifecycle_dummy SOURCES test_video_concurrent_lifecycle.c ARGS dummy)
 
 # A driver that runs the test's hooks from inside its calls, for tests that need a call to be in progress

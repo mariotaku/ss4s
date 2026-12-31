@@ -60,6 +60,7 @@ static void DestroyPlayer(SS4S_PlayerContext *context) {
     StarfishResourceDestroy(context->res);
     StarfishVideoInfoReset(&context->videoInfoFilter);
     free(context->appId);
+    SS4S_webOS_EndOfSequenceFree(&context->endOfSequence);
     pthread_mutex_unlock(&context->lock);
     pthread_mutex_destroy(&context->lock);
     free(context);
@@ -78,6 +79,7 @@ bool StarfishPlayerLoadInner(SS4S_PlayerContext *ctx) {
     StarfishVideoInfoReset(&ctx->videoInfoFilter);
     StarfishMediaAPIs_notifyForeground(ctx->api);
     StarfishResourceSetMediaId(ctx->res, StarfishMediaAPIs_getMediaID(ctx->api));
+    SS4S_webOS_EndOfSequenceInit(&ctx->endOfSequence);
 
     jvalue_ref payload = MakeLoadPayload(ctx, ctx->hasAudio ? &ctx->audioInfo : NULL,
                                          ctx->hasVideo ? &ctx->videoInfo : NULL);
@@ -109,7 +111,8 @@ bool StarfishPlayerUnloadInner(SS4S_PlayerContext *ctx) {
     return true;
 }
 
-FeedResult StarfishPlayerFeed(SS4S_PlayerContext *ctx, const unsigned char *data, size_t size, int esData) {
+FeedResult StarfishPlayerFeed(SS4S_PlayerContext *ctx, const unsigned char *data, size_t size, int esData,
+                              bool frameEnd) {
     StarfishPlayerLock(ctx);
     if (ctx->state == SMP_STATE_UNLOADED && ctx->waitAudioVideoReady) {
         StarfishPlayerUnlock(ctx);
@@ -122,6 +125,10 @@ FeedResult StarfishPlayerFeed(SS4S_PlayerContext *ctx, const unsigned char *data
     if (ctx->state == SMP_STATE_UNLOADED) {
         StarfishPlayerUnlock(ctx);
         return SMP_FEED_NOT_READY;
+    }
+    // H.264 doesn't get any faster from this with SMP
+    if (frameEnd && ctx->videoInfo.codec == SS4S_VIDEO_H265) {
+        data = SS4S_webOS_EndOfSequenceAppend(&ctx->endOfSequence, ctx->videoInfo.codec, data, &size);
     }
     char payload[256], result[256];
     uint64_t diff = StarfishPlayerGetTime() - ctx->openTime;
@@ -248,7 +255,7 @@ static void LoadCallback(int type, int64_t numValue, const char *strValue, void 
                 int numChannels = ctx->audioInfo.numOfChannels;
                 size_t size = numChannels * sizeof(unsigned short);
                 StarfishLibContext->Log(SS4S_LogLevelInfo, "SMP", "Playing empty PCM audio frame (%u bytes)", size);
-                StarfishPlayerFeed(ctx, (unsigned char *) empty_buf, size, 2);
+                StarfishPlayerFeed(ctx, (unsigned char *) empty_buf, size, 2, false);
             }
             break;
         }

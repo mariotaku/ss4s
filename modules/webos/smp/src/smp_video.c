@@ -70,8 +70,8 @@ static void VideoClose(SS4S_VideoInstance *instance) {
 
 static SS4S_VideoFeedResult VideoFeed(SS4S_VideoInstance *instance, const unsigned char *data, size_t size,
                                       SS4S_VideoFeedFlags flags) {
-    (void) flags;
-    switch (StarfishPlayerFeed((SS4S_PlayerContext *) instance, data, size, 1)) {
+    switch (StarfishPlayerFeed((SS4S_PlayerContext *) instance, data, size, 1,
+                               (flags & SS4S_VIDEO_FEED_DATA_FRAME_END) != 0)) {
         case SMP_FEED_OK:
             return SS4S_VIDEO_FEED_OK;
         case SMP_FEED_NOT_READY:

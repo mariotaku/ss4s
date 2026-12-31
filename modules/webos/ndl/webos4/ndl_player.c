@@ -24,5 +24,6 @@ static void DestroyPlayerContext(SS4S_PlayerContext *context) {
     if (context->audioOpened) {
         NDL_DirectAudioClose();
     }
+    SS4S_webOS_EndOfSequenceFree(&context->endOfSequence);
     free(context);
 }

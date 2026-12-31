@@ -36,7 +36,7 @@ ss4s_add_module(smp-webos FOR_VIDEO IN_GROUP smp DISPLAY_NAME "webOS SMP" WEIGHT
 target_include_directories(${SS4S_MODULE_TARGET} PRIVATE src)
 target_include_directories(${SS4S_MODULE_TARGET} SYSTEM PRIVATE ${SDL2_INCLUDE_DIRS} ${GLIB_INCLUDE_DIRS}
         ${PBNJSON_C_INCLUDE_DIRS})
-target_link_libraries(${SS4S_MODULE_TARGET} PRIVATE playerAPIs_C dl ${SDL2_LIBRARIES} ${GLIB_LIBRARIES}
+target_link_libraries(${SS4S_MODULE_TARGET} PRIVATE playerAPIs_C ss4s-webos-utils dl ${SDL2_LIBRARIES} ${GLIB_LIBRARIES}
         ${PBNJSON_C_LIBRARIES})
 target_compile_definitions(${SS4S_MODULE_TARGET} PRIVATE USE_SDL_WEBOS _GNU_SOURCE SS4S_MODULE_NAME="smp-webos"
         SS4S_MODULE_ENTRY=SS4S_ModuleOpen_SMP_WEBOS SS4S_MODULE_CHECK=SS4S_ModuleCheck_SMP_WEBOS SS4S_SMP_AUDIO=1)
