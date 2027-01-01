@@ -37,6 +37,11 @@ static SS4S_AudioOpenResult AudioOpen(const SS4S_AudioInfo *info, SS4S_AudioInst
     if (context == NULL) {
         return SS4S_AUDIO_OPEN_ERROR;
     }
+    // The header goes to the TV as it is: some sets assume stereo without one, and some follow its layout
+    SS4S_OpusLayout layout;
+    if (info->codec == SS4S_AUDIO_OPUS && !SS4S_webOS_CheckOpusHead(info, &layout, StarfishLibContext->Log)) {
+        return SS4S_AUDIO_OPEN_UNSUPPORTED_CODEC;
+    }
     StarfishPlayerLock(context);
     context->audioInfo = *info;
     context->hasAudio = true;

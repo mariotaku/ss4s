@@ -35,13 +35,16 @@ typedef struct SS4S_AudioInfo {
     int sampleRate;
     int numOfChannels;
     int samplesPerFrame;
+    /** For Opus, a standard OpusHead header (RFC 7845, section 5.1), so a 5.1 mapping is listed in the order FL, C, FR,
+     * RL, RR, LFE. */
     const unsigned char *codecData;
     size_t codecDataLen;
     const char *appName;
     const char *streamName;
 } SS4S_AudioInfo;
 
-/** Layout of multistream Opus packets. Same meaning as in the OpusHead header (RFC 7845, section 5.1.1). */
+/** Layout of multistream Opus packets. The fields are those of the OpusHead header (RFC 7845, section 5.1.1), but the
+ * mapping is in ss4s's channel order, as in PCM, not in the header's. */
 typedef struct SS4S_OpusLayout {
     uint8_t channels;
     uint8_t streams;

@@ -393,6 +393,28 @@ static void LoadFailsOnHdrOff(void) {
     Destroy(player, video);
 }
 
+/** A layout LG can't play is refused before the player is touched */
+static void OpusLayoutChecked(void) {
+    SS4S_PlayerContext *player = CreatePlayer();
+    SS4S_VideoInstance *video = OpenVideo(player);
+    // Family 1 stereo header, as 2 streams, 0 coupled, then as 1 stream, 1 coupled
+    unsigned char head[23] = {'O', 'p', 'u', 's', 'H', 'e', 'a', 'd', 1, 2, 0, 0, 0x80, 0xBB, 0, 0, 0, 0, 1, 2, 0, 0, 1};
+    const SS4S_AudioInfo opusInfo = {.codec = SS4S_AUDIO_OPUS, .numOfChannels = 2, .sampleRate = 48000,
+                                     .codecData = head, .codecDataLen = sizeof(head)};
+    SS4S_AudioInstance *audio = NULL;
+    CHECK(StarfishAudioDriver.Open(&opusInfo, &audio, player) == SS4S_AUDIO_OPEN_UNSUPPORTED_CODEC);
+    CHECK(audio == NULL && !player->hasAudio);
+    CHECK(strcmp(calls, "L") == 0);
+    CHECK(FeedPlays(video));
+
+    head[19] = 1;
+    head[20] = 1;
+    CHECK(StarfishAudioDriver.Open(&opusInfo, &audio, player) == SS4S_AUDIO_OPEN_OK);
+    CHECK(strcmp(calls, "LUL") == 0);
+    StarfishAudioDriver.Close(audio);
+    Destroy(player, video);
+}
+
 /** The player objects there should have been after this many loads */
 static void CheckObjects(int loads) {
     int expected = NEW_PLAYER_PER_LOAD ? loads : 1;
@@ -474,6 +496,7 @@ int main(void) {
     ReopenRestartsClock();
     SizeChangedWaitsForKeyframe();
     ObjectsPerLoad();
+    OpusLayoutChecked();
     CreateFails(&apiCreateFails);
     CreateFails(&resourceCreateFails);
 #ifdef SS4S_SMP_NEW_PLAYER_PER_LOAD

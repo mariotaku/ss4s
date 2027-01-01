@@ -1,21 +1,9 @@
 #include <stddef.h>
 #include <dlfcn.h>
-#include <string.h>
 
 #include "ndl_common.h"
 #include "opus_empty.h"
 #include "opus_layout.h"
-
-typedef struct OpusConfig {
-    uint8_t channels;
-    uint8_t streamCount;
-    uint8_t coupledCount;
-    uint8_t mapping[6];
-} OpusConfig;
-
-static bool IsOpusPassthroughSupported(const OpusConfig *config);
-
-static bool ParseOpusConfig(const unsigned char *codecData, size_t codecDataLen, OpusConfig *config);
 
 static int SupportsPCM6Channel = 0;
 
@@ -86,26 +74,18 @@ static SS4S_AudioOpenResult OpenAudio(const SS4S_AudioInfo *info, SS4S_AudioInst
                     .channels = info->numOfChannels,
                     .sampleRate = info->sampleRate / 1000.0,
             };
-            if (info->codecData && info->codecDataLen) {
-                OpusConfig opusConfig = {0};
-                if (!ParseOpusConfig(info->codecData, info->codecDataLen, &opusConfig)) {
-                    result = SS4S_AUDIO_OPEN_UNSUPPORTED_CODEC;
-                    goto finish;
-                }
-                if (opusConfig.channels == 6 && !IsOpusPassthroughSupported(&opusConfig)) {
-                    const uint8_t *got = opusConfig.mapping, *need = SS4S_webOS_OpusSurroundLayout.mapping;
-                    SS4S_NDL_webOS5_Log(SS4S_LogLevelWarn, "NDL", "Unsupported Opus 5.1 layout: got streams=%u "
-                                        "coupled=%u mapping={%u,%u,%u,%u,%u,%u}, need streams=%u coupled=%u "
-                                        "mapping={%u,%u,%u,%u,%u,%u}", opusConfig.streamCount, opusConfig.coupledCount,
-                                        got[0], got[1], got[2], got[3], got[4], got[5],
-                                        SS4S_webOS_OpusSurroundLayout.streams, SS4S_webOS_OpusSurroundLayout.coupled,
-                                        need[0], need[1], need[2], need[3], need[4], need[5]);
-                    result = SS4S_AUDIO_OPEN_UNSUPPORTED_CODEC;
-                    goto finish;
-                }
+            /*
+             * NDL gets no streamHeader: without one every set falls back to SS4S_webOS_OpusSurroundLayout, in the order
+             * its decoder outputs. The header is only checked.
+             */
+            SS4S_OpusLayout layout;
+            if (!SS4S_webOS_CheckOpusHead(info, &layout, SS4S_NDL_webOS5_Log)) {
+                result = SS4S_AUDIO_OPEN_UNSUPPORTED_CODEC;
+                goto finish;
+            }
+            if (layout.channels) {
                 // Feed one empty frame to the decoder to ensure it is ready
-                context->opusEmpty = SS4S_OpusEmptyCreate(opusConfig.channels, opusConfig.streamCount,
-                                                          opusConfig.coupledCount);
+                context->opusEmpty = SS4S_OpusEmptyCreate(layout.channels, layout.streams, layout.coupled);
                 if (!context->opusEmpty) {
                     result = SS4S_AUDIO_OPEN_ERROR;
                     goto finish;
@@ -166,34 +146,6 @@ static void CloseAudio(SS4S_AudioInstance *instance) {
     pthread_mutex_unlock(&SS4S_NDL_webOS5_Lock);
 }
 
-
-bool IsOpusPassthroughSupported(const OpusConfig *config) {
-    const SS4S_OpusLayout *wanted = &SS4S_webOS_OpusSurroundLayout;
-    return config->streamCount == wanted->streams && config->coupledCount == wanted->coupled &&
-           memcmp(config->mapping, wanted->mapping, wanted->channels) == 0;
-}
-
-bool ParseOpusConfig(const unsigned char *codecData, size_t codecDataLen, OpusConfig *config) {
-    if (codecDataLen < 20 || memcmp(codecData, "OpusHead", 8) != 0) {
-        return false;
-    }
-    config->channels = codecData[9];
-    config->streamCount = codecData[19];
-    config->coupledCount = codecData[20];
-    if (config->channels > sizeof(config->mapping)) {
-        // We can only represent up to sizeof(mapping) channels (5.1 layout).
-        // Anything wider (e.g. 7.1 surround = 8 channels) would overflow the
-        // fixed-size mapping array on the memcpy below.
-        return false;
-    }
-    if ((int) codecDataLen >= 21 + config->channels) {
-        memcpy(config->mapping, codecData + 21, config->channels);
-    } else {
-        config->mapping[0] = 0;
-        config->mapping[1] = 0;
-    }
-    return true;
-}
 
 const SS4S_AudioDriver SS4S_NDL_webOS5_AudioDriver = {
         .Base = {
