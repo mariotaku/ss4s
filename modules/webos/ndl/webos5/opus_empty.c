@@ -19,18 +19,10 @@ SS4S_OpusEmpty *SS4S_OpusEmptyCreate(uint32_t channels, uint32_t streams, uint32
 
 int SS4S_OpusEmptyFeed(SS4S_OpusEmpty *instance, SS4S_NDLOpusEmptyFeedFunc feed, void *feedArg) {
     switch (instance->channels * 100 + instance->streams * 10 + instance->coupled) {
-        case 220:
-            return feed(feedArg, opus_empty_frame_220, sizeof(opus_empty_frame_220));
         case 211:
             return feed(feedArg, opus_empty_frame_211, sizeof(opus_empty_frame_211));
-        case 660:
-            // Fallthrough because it will be converted to 642
         case 642:
             return feed(feedArg, opus_empty_frame_642, sizeof(opus_empty_frame_642));
-        case 880:
-            return feed(feedArg, opus_empty_frame_880, sizeof(opus_empty_frame_880));
-        case 853:
-            return feed(feedArg, opus_empty_frame_853, sizeof(opus_empty_frame_853));
         default:
             return 0;
     }

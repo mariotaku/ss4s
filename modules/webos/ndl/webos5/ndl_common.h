@@ -16,7 +16,6 @@ struct SS4S_PlayerContext {
     uint64_t lastRenderStatsSampleTime;
     NDL_DIRECTMEDIA_DATA_INFO_T mediaInfo;
     struct SS4S_OpusEmpty *opusEmpty;
-    struct SS4S_NDLOpusFix *opusFix;
     bool mediaLoaded;
     struct timespec mediaLoadedTime;
     bool waitAudioVideoReady;

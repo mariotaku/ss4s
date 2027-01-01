@@ -6,6 +6,7 @@ extern "C" {
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 
 typedef enum SS4S_AudioCodec {
     SS4S_AUDIO_NONE = 0,
@@ -34,15 +35,30 @@ typedef struct SS4S_AudioInfo {
     int sampleRate;
     int numOfChannels;
     int samplesPerFrame;
+    /** For Opus, a standard OpusHead header (RFC 7845, section 5.1), so a 5.1 mapping is listed in the order FL, C, FR,
+     * RL, RR, LFE. */
     const unsigned char *codecData;
     size_t codecDataLen;
     const char *appName;
     const char *streamName;
 } SS4S_AudioInfo;
 
+/** Layout of multistream Opus packets. The fields are those of the OpusHead header (RFC 7845, section 5.1.1), but the
+ * mapping is in ss4s's channel order, as in PCM, not in the header's. */
+typedef struct SS4S_OpusLayout {
+    uint8_t channels;
+    uint8_t streams;
+    uint8_t coupled;
+    /** Indexed by output channel. For 5.1 the order is FL, FR, C, LFE, RL, RR. */
+    uint8_t mapping[8];
+} SS4S_OpusLayout;
+
 typedef struct SS4S_AudioCapabilities {
     SS4S_AudioCodec codecs;
     unsigned int maxChannels;
+    /** The only surround layout the driver can play Opus in. channels is 0 if the driver has no such limit, or can't
+     * play Opus. */
+    SS4S_OpusLayout opusSurroundLayout;
 } SS4S_AudioCapabilities;
 
 typedef struct SS4S_Player SS4S_Player;
